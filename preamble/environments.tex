@@ -1,0 +1,100 @@
+% ------------------------------------------------
+% Code listings
+% ------------------------------------------------
+% Define custom C++ style
+\lstdefinestyle{cppstyle}{
+  language=C++,
+  backgroundcolor=\color{gray!10},          % Soft gray background
+  basicstyle=\ttfamily\footnotesize,        % Monospaced font, slightly smaller
+  keywordstyle=\color{blue!70!black}\bfseries,  % Darker blue keywords
+  commentstyle=\color{gray!70!black}\itshape,   % Dark gray italic comments
+  stringstyle=\color{green!50!black},       % Strings in green
+  numberstyle=\tiny\color{gray},            % Line numbers styling
+  numbers=left,                             % Line numbers on the left
+  numbersep=10pt,                           % Space between numbers and code
+  tabsize=4,                                % Tab width
+  showstringspaces=false,                   % Don't mark spaces in strings
+  breaklines=true,                          % Break lines if too long
+  breakatwhitespace=true,                   % Break only at whitespace
+  frame=tb,                                 % Top and bottom borders
+  captionpos=b,                             % Caption at the bottom
+  escapeinside={(*@}{@*)},                  % For LaTeX inside code
+  morekeywords={parallel, atomic, shared},  % Add any parallel-specific keywords here
+}
+
+% Use this style with:
+% \begin{lstlisting}[style=cppstyle, caption={Your caption}, label={lst:yourlabel}]
+% Your C++ code
+% \end{lstlisting}
+
+% ------------------------------------------------
+% Boxed environments (Example, Intuition, Note)
+% ------------------------------------------------
+\newtcolorbox{example}{
+  enhanced,
+  breakable,
+  colback=blue!5!white,
+  colframe=blue!75!black,
+  fonttitle=\bfseries,
+  title=Example,
+  sharp corners=south,
+  boxrule=0.5pt,
+  arc=4pt,
+  left=6pt, right=6pt, top=6pt, bottom=6pt,
+  before skip=10pt, after skip=10pt
+}
+
+\newtcolorbox{intuition}{
+  enhanced,
+  breakable,
+  colback=yellow!10,
+  colframe=orange!85!black,
+  fonttitle=\bfseries,
+  title=Intuition,
+  sharp corners=south,
+  boxrule=0.5pt,
+  arc=4pt,
+  left=6pt, right=6pt, top=6pt, bottom=6pt,
+  before skip=10pt, after skip=10pt
+}
+
+\newenvironment{note}
+{
+    \begin{center}
+    \begin{tikzpicture}
+    \node[rectangle, draw=black!50, top color=black!10, bottom color=black!10, rounded corners=0.5cm, inner xsep=0.5cm, inner ysep=0.5cm] 
+    \bgroup
+    \begin{minipage}{0.9\textwidth}
+}
+{
+    \end{minipage}
+    \egroup;
+    \end{tikzpicture}
+    \end{center}
+}
+
+% ------------------------------------------------
+% Pseudocode (algorithm / algpseudocode)
+% ------------------------------------------------
+\AtBeginEnvironment{algorithm}{\addtocontents{loa}{\protect\vspace{5pt}}}
+
+% Custom styling for algorithms
+\algrenewcommand\algorithmicrequire{\textbf{Input:}}  % For input
+\algrenewcommand\algorithmicensure{\textbf{Output:}}  % For output
+\algrenewcommand\algorithmiccomment[1]{\hfill$\triangleright$ \textit{#1}}  % Comment style
+
+% Optional: box around algorithm (if you want it to look consistent)
+\newtcolorbox{algobox}{
+  enhanced,
+  breakable,
+  colback=white,
+  colframe=black!60,
+  boxrule=0.4pt,
+  arc=4pt,
+  top=4pt,
+  bottom=4pt,
+  left=6pt,
+  right=6pt,
+  before skip=10pt,
+  after skip=10pt
+}

@@ -1,0 +1,865 @@
+\section{Parallel Graph Algorithms}
+
+\subsection{Graph Traversal - Breadth First Search (BFS)}
+Graph traversal algorithms are critical in analyzing large datasets where relationships among data objects are represented as graphs. Breadth-First Search (BFS) is a fundamental algorithm used to explore graphs level by level and is widely used for applications such as finding shortest paths, social network analysis, web crawling, and more.
+
+\subsubsection{Level-Synchronized Algorithm}
+
+We begin with a level-synchronized parallel BFS algorithm. This approach proceeds level-by-level starting from a source vertex $v_s$. The \textbf{level} of a vertex $v$ is defined as its graph distance from the source.
+
+This is a \textbf{frontier-based} algorithm: in each iteration, the current \textit{frontier} (the set of vertices at the current level) is expanded to discover the next set of vertices. The algorithm operates in the \textbf{Bulk Synchronous Parallelism (BSP)} model where threads synchronize after each level expansion.
+
+\medskip
+\noindent
+\textbf{Key design question:} How should we decompose the graph (vertices, edges, adjacency matrix) among processors?
+
+\subsubsection{Distributed BFS with 1D Partitioning}
+
+In this approach, each processor is assigned a subset of the vertices and their outgoing edges. This is equivalent to performing a 1D row-wise partitioning of the graph’s adjacency matrix.
+
+Each vertex $v$ has an edge list defined by the indices in row $v$ of the adjacency matrix $A$. At each BFS level $l$, each processor owns a subset $F$ of the \textit{frontier vertices}.
+
+Each processor:
+\begin{itemize}
+    \item Traverses the edges of vertices in $F$.
+    \item Forms a set $N$ of neighboring vertices.
+    \item Filters $N$ to determine which of its members are owned by other processors.
+    \item Communicates these vertices to their owner processors.
+    \item The owners then include the received vertices in their own local frontiers.
+\end{itemize}
+For further details refer~\cite{yoo2005scalable} (pages 1-7).
+\begin{algorithm}[H]
+\caption{Distributed BFS with 1D Partitioning}
+\label{alg:1DBFS}
+\begin{algorithmic}[1]
+\State Initialize level array $L_{v_s}(v) = \begin{cases}
+    0, & \text{if } v = v_s \text{ (source)} \\
+    \infty, & \text{otherwise}
+\end{cases}$
+\For{$l = 0$ to $\infty$}
+    \State $F \gets \{v \mid L_{v_s}(v) = l\} \quad \text{(Local frontier)}$
+    \If{$F = \emptyset$ on all processors}
+        \State \textbf{break} \Comment{Traversal complete}
+    \EndIf
+    \State $N \gets$ neighbors of vertices in $F$
+    \For{each processor $q$}
+        \State $N_q \gets \{v \in N \mid \text{owned by } q\}$
+        \State Send $N_q$ to processor $q$
+        \State Receive $\tilde{N}_q$ from processor $q$
+    \EndFor
+    \State $\tilde{N} \gets \bigcup_q \tilde{N}_q$ \Comment{Combined new frontier}
+    \For{each $v \in \tilde{N}$ such that $L_{v_s}(v) = \infty$}
+        \State $L_{v_s}(v) \gets l + 1$
+    \EndFor
+\EndFor
+\end{algorithmic}
+\end{algorithm}
+
+\subsubsection{BFS on GPUs}
+
+A GPU-based BFS assigns a thread to each vertex. A kernel is launched at each level with one thread per vertex. Only threads corresponding to current frontier vertices become active.
+
+This implementation uses global memory arrays for visited flags and level distances. It may result in load imbalance, since some threads may be idle while others are active, depending on the graph structure.
+
+\textbf{Note:} Atomics (e.g., \texttt{atomicCAS}) may be required to avoid race conditions when multiple threads attempt to write to the same memory location.
+
+\begin{algorithm}[H]
+\caption{GPU BFS Kernel (Frontier-based)}
+\label{alg:GPUBFS}
+\begin{algorithmic}[1]
+\Procedure{bfs\_kernel}{$\texttt{currLevel}$}
+    \State $v \gets \texttt{blockIdx.x} \times \texttt{blockDim.x} + \texttt{threadIdx.x}$
+    \If{$\texttt{dist}[v] == \texttt{currLevel}$}
+        \For{each $n \in \texttt{neighbors}(v)$}
+            \If{$\texttt{visited}[n] == 0$}
+                \State $\texttt{dist}[n] \gets \texttt{dist}[v] + 1$
+                \State $\texttt{visited}[n] \gets 1$
+            \EndIf
+        \EndFor
+    \EndIf
+\EndProcedure
+\end{algorithmic}
+\end{algorithm}
+
+\noindent
+Challenges with GPU BFS:
+\begin{itemize}
+    \item \textbf{Thread divergence}: Threads assigned to non-frontier vertices will idle.
+    \item \textbf{Load imbalance}: High-degree vertices cause some threads to do significantly more work.
+    \item \textbf{Race conditions}: Need atomics for concurrent updates to shared arrays (e.g., \texttt{dist}, \texttt{visited}). But we don't need atomics here because both the threads will increment the value corresponding to the distance array to the same value. Thus, even if threads overwrite(race conditions) the same value will be written. Thus, no need for atomics. This are called \textbf{benign updates}.
+\end{itemize}
+For further details refer~\cite{harish2007accelerating} (pages 5-8), ~\cite{yoo2005scalable} pages(1-7).
+\bigskip
+\noindent
+Several advanced techniques exist to mitigate these issues:
+\begin{itemize}
+    \item Work-efficient BFS (e.g., queue-based).
+    \item Direction-optimizing BFS (push vs pull model).
+    \item Warp-centric and load-balanced kernel launches.
+\end{itemize}
+
+\subsection{Parallel Depth First Search}
+Depth-First Search (DFS) can be parallelized in a relatively natural way. The idea is that the left subtree of a node can be searched in parallel with the right subtree, since these two subproblems are independent. A common approach is to begin with a Breadth-First Search (BFS) to expose parallelism, and then statically assign nodes to processors. Each processor is then responsible for searching the entire subtree rooted at its assigned node.  
+
+This approach is straightforward but has a drawback: it can lead to \textbf{load imbalance}. If one subtree is significantly larger than another, then the processors assigned to smaller subtrees will finish early and remain idle, while other processors are still busy. Moreover, this imbalance tends to grow as the number of processors increases.
+
+\subsubsection{Dynamic Load Balancing (DLB)}
+It is very difficult to estimate the size of the search space in advance. Therefore, it is not sufficient to assign subtrees statically at the beginning; instead, we need to \textbf{balance the workload dynamically} as the computation progresses.  
+
+In Dynamic Load Balancing (DLB), whenever a processor runs out of work, it requests additional work from another processor that still has pending tasks. Each processor continues searching the assigned space in a depth-first manner.  
+
+\paragraph{Stacks for Managing Search Space.}  
+Unexplored states are maintained using a stack, and each processor maintains its own local stack. Initially, the entire search space is assigned to one processor. As the search progresses:
+\begin{itemize}
+    \item Each processor pushes newly discovered states (nodes) onto its local stack.
+    \item When a processor’s local stack becomes empty, it requests work from another processor’s stack.
+    \item The other processor responds by giving away a portion of its stack to the idle processor.
+\end{itemize}
+
+\paragraph{Work Splitting.}  
+When a processor receives a work request, it must decide how to split its stack and share work. The simplest strategy is the \textbf{Half-Split}, where the stack is divided into two equal parts. However, this approach may result in load imbalance. This is because nodes near the top of the stack tend to represent smaller subtrees, while deeper nodes are likely to represent larger subtrees.  
+
+To avoid excessive fragmentation of work, very shallow nodes (near the top of the stack) are typically not given away. Instead, a \textbf{cutoff depth} is defined, and only nodes below this cutoff depth are shared with other processors.  
+
+The strategies for work splitting are:
+\begin{enumerate}
+    \item Send nodes near the bottom of the stack (larger subtrees).  
+    \item Send nodes near the cutoff depth (ensures meaningful workload is transferred).  
+    \item Send half the nodes between the bottom of the stack and the cutoff depth.  
+\end{enumerate}
+
+\subsubsection{Load Balancing Strategies}
+Several strategies can be adopted for choosing which processor to request work from:
+\begin{itemize}
+    \item \textbf{Asynchronous Round-Robin:} Each processor maintains a local target processor to request work from. The target is incremented modulo the total number of processors, ensuring requests are spread across all processors in a cyclic manner.  
+    \item \textbf{Global Round-Robin:} A single global target variable is maintained for all processors, ensuring requests are handled in a globally coordinated round-robin order.  
+    \item \textbf{Random Polling:} An idle processor randomly selects another processor as the donor for additional work. This avoids fixed patterns and distributes requests randomly across the system.  
+\end{itemize}
+
+\subsubsection{Termination Detection}
+Because processors search independently and may continue to receive new work, detecting the global termination of the computation is non-trivial. Two common approaches are used:
+
+\paragraph{Dijkstra’s Token-Based Algorithm.}  
+This algorithm relies on passing a token around a logical ring of processors:
+\begin{itemize}
+    \item Processor $P_0$ initiates the token once it becomes idle.  
+    \item A processor holds the token until it has completed its work, and then passes it to the next processor in the ring.  
+    \item If $P_0$ receives the token again and all processors are idle, termination is detected.  
+\end{itemize}
+However, processors may receive more work after becoming idle. To handle this, the algorithm uses \textbf{white} and \textbf{black} tokens:  
+\begin{itemize}
+    \item Initially, the token is white and all processors are in the white state.  
+    \item If a processor $P_j$ sends work to another processor $P_i$ with $i < j$, then $P_j$ turns black.  
+    \item When a black processor completes work, it changes the token to black before passing it along. After sending, it resets itself to white.  
+    \item When $P_0$ receives a black token, it restarts the detection process, since more work is still in progress.  
+\end{itemize}
+
+\paragraph{Tree-Based Algorithm.}  
+This approach uses weights to track active work:  
+\begin{itemize}
+    \item Initially, processor $0$ has weight $1$.  
+    \item Whenever a processor transfers work to another, the weight is split in half between the two processors.  
+    \item When a processor finishes, its weight is returned to its parent.  
+    \item Termination occurs when processor $0$ regains the full weight of $1$.  
+\end{itemize}
+This method integrates naturally with the DFS algorithm and does not require additional communication beyond that used for work distribution. 
+For further details refer sections 10.2-10.4, 11.4.1-11.4.6 of~\cite{kumar1994introduction}.
+
+\subsection{Single Source Shortest Path (SSSP)}
+
+The \textbf{Single Source Shortest Path (SSSP)} problem is defined as follows:  
+Given a weighted graph $G(V,E)$ and a source vertex $s \in V$, the goal is to find the shortest path distance from $s$ to every other vertex in the graph.  
+
+The most classical solution to this problem is \textbf{Dijkstra's algorithm}, which efficiently computes shortest paths for graphs with non-negative edge weights.
+
+\medskip
+\noindent
+\textbf{Key Idea:}  
+The algorithm maintains a tentative distance for each vertex, repeatedly selecting the vertex with the minimum tentative distance and then updating (relaxing) its neighbors.  
+
+\begin{algorithm}[H]
+\caption{Sequential Dijkstra's SSSP Algorithm}
+\label{alg:Dijkstra}
+\begin{algorithmic}[1]
+\State \textbf{Input:} Graph $G(V,E)$ with $|V| = N$ vertices, $|E| = M$ edges, and non-negative edge weights $w(u,v)$. Source vertex $s$.
+\For{each $v \in V$}
+    \State $dist[v] \gets \infty$
+\EndFor
+\State $dist[s] \gets 0$
+\State Initialize a priority queue $Q$ with all vertices, keyed by their tentative distance.
+\While{$Q \neq \emptyset$}
+    \State Remove $u$ with the minimum $dist[u]$ from $Q$.
+    \For{each $v \in neighbors(u)$}
+        \If{$dist[u] + w(u,v) < dist[v]$}
+            \State $dist[v] \gets dist[u] + w(u,v)$
+            \State Update the position of $v$ in $Q$.
+        \EndIf
+    \EndFor
+\EndWhile
+\end{algorithmic}
+\end{algorithm}
+
+\subsubsection*{Relaxation}
+The fundamental operation in Dijkstra's algorithm is called \emph{relaxation}.  
+For an edge $(u,v)$ with weight $w(u,v)$, relaxation updates the tentative distance of $v$ using:
+\[
+dist[v] \gets \min(dist[v], \; dist[u] + w(u,v)).
+\]
+This ensures that $dist[v]$ always holds the best-known shortest distance from $s$ to $v$.
+
+\subsubsection*{Parallelization of Dijkstra's Algorithm}
+To parallelize Dijkstra’s algorithm, the graph is distributed across processors:
+\begin{itemize}
+    \item Each processor \emph{owns} a subset of vertices and their outgoing edges.
+    \item The priority queue is distributed: each processor maintains tentative distances for its vertices only.
+    \item In each iteration:
+    \begin{enumerate}
+        \item A global reduction is used to find the vertex with the minimum distance across all local queues.
+        \item The processor owning this vertex removes it from its queue.
+        \item This processor performs \emph{edge relaxations} for all neighbors of the vertex, possibly residing on different processors.
+        \item Updated distances are communicated to the processors that own the affected neighbors.
+    \end{enumerate}
+\end{itemize}
+
+\subsubsection*{Challenges and Limitations}
+Parallelizing Dijkstra is non-trivial because of the following issues:
+\begin{itemize}
+    \item \textbf{Load imbalance:} The communication pattern resembles breadth-first search (BFS), where some processors may have little or no work depending on graph structure.
+    \item \textbf{Edge relaxation imbalance:} In certain iterations, only a few processors perform relaxations, leading to poor utilization.
+    \item \textbf{Graph topology dependence:} Efficiency strongly depends on how edges and vertices are distributed across processors.
+\end{itemize}
+
+\subsubsection*{Heuristics for Parallelism}
+To improve parallel efficiency, several heuristics have been proposed:
+\begin{itemize}
+    \item \textbf{Threshold-based selection:} Instead of extracting one vertex at a time, allow all vertices with tentative distances less than a threshold $L$ to be processed in parallel.
+    \item A larger $L$ increases parallelism, but may cause inefficiency due to:
+    \begin{itemize}
+        \item Redundant relaxations,
+        \item Reinsertions into priority queues,
+        \item Extra communication overhead.
+    \end{itemize}
+    \item Thus, there is a trade-off:  
+    A small $L$ improves work efficiency (close to sequential Dijkstra) but reduces parallelism,  
+    while a large $L$ increases parallelism but risks wasted work.
+\end{itemize}
+
+\medskip
+\noindent
+In summary, parallel Dijkstra’s algorithm must carefully balance communication, load distribution, and relaxation efficiency. The effectiveness of parallelization depends heavily on graph topology, the number of vertices that can be extracted in parallel, and the number of edges that can be relaxed simultaneously.
+
+\subsubsection{Bellman-Ford Algorithm}
+
+The \textbf{Bellman-Ford} algorithm is another classical method for solving the Single Source Shortest Path (SSSP) problem.  
+Unlike Dijkstra’s algorithm, it can handle graphs with \emph{negative edge weights}, provided there are no negative weight cycles reachable from the source.
+
+\medskip
+\noindent
+\textbf{Key Idea:}  
+Bellman-Ford repeatedly relaxes \emph{all edges} in the graph. After at most $N-1$ iterations (where $N = |V|$), all shortest paths are guaranteed to be found, since the longest possible shortest path in a graph without cycles uses at most $N-1$ edges.
+
+\begin{algorithm}[H]
+\caption{Sequential Bellman-Ford SSSP Algorithm}
+\label{alg:Bellman-Ford}
+\begin{algorithmic}[1]
+\State \textbf{Input:} Graph $G(V,E)$ with $|V| = N$ vertices, $|E| = M$ edges, and edge weights $w(u,v)$. Source vertex $s$.
+\For{each $v \in V$}
+    \State $dist[v] \gets \infty$
+\EndFor
+\State $dist[s] \gets 0$
+\For{$i = 1$ to $N-1$}
+    \For{each edge $(u,v) \in E$}
+        \If{$dist[u] + w(u,v) < dist[v]$}
+            \State $dist[v] \gets dist[u] + w(u,v)$
+        \EndIf
+    \EndFor
+\EndFor
+\end{algorithmic}
+\end{algorithm}
+
+\subsubsection*{Properties}
+\begin{itemize}
+    \item \textbf{Correctness:} After $k$ iterations, Bellman-Ford guarantees the correct shortest paths for all vertices that are reachable from the source using at most $k$ edges. Thus, after $N-1$ iterations, all shortest paths are computed.
+    \item \textbf{Negative cycles:} An additional iteration can be run to check for negative cycles. If any distance can still be improved, then a negative cycle exists.
+\end{itemize}
+
+\subsubsection*{Parallelization Aspects}
+\begin{itemize}
+    \item Bellman-Ford has \textbf{much higher parallelism} compared to Dijkstra, because in each iteration all $M$ edges can be relaxed \emph{independently}.
+    \item This parallelism comes at the cost of \textbf{low work efficiency}, since many relaxations are redundant.
+    \item On \textbf{GPUs}, Bellman-Ford is often more suitable than Dijkstra because:
+    \begin{itemize}
+        \item Each edge relaxation can be assigned to a GPU thread.
+        \item The algorithm benefits from the massive parallelism of GPUs.
+        \item However, updates to shared distance values must be \emph{atomic operations} to avoid race conditions.
+    \end{itemize}
+\end{itemize}
+
+\subsubsection*{Comparison with Dijkstra}
+\begin{itemize}
+    \item Dijkstra is more \emph{work-efficient}, but has limited parallelism due to the sequential nature of priority queue operations.
+    \item Bellman-Ford is less work-efficient (up to $O(NM)$ relaxations), but has high inherent parallelism, making it attractive on parallel architectures like GPUs.
+    \item Bellman-Ford can handle negative weights, whereas Dijkstra cannot.
+\end{itemize}
+
+
+\subsubsection{Delta-Stepping}
+
+The \textbf{Delta-stepping} algorithm strikes a balance between Dijkstra’s and Bellman-Ford’s algorithms.  
+It combines the \emph{work efficiency} of Dijkstra with the \emph{parallelism} of Bellman-Ford by grouping tentative distances into \emph{buckets}. Each bucket corresponds to a distance interval of width $\Delta$, and vertices are placed into buckets based on their current tentative distances.
+
+\medskip
+\noindent
+\textbf{Key Idea:}  
+\begin{itemize}
+    \item The source vertex is placed in $B_0$, while all other vertices start in $B_{\infty}$.
+    \item The algorithm proceeds in \textbf{phases}. In each phase, the non-empty bucket of the smallest index (say $B_j$) is processed.
+    \item Within a phase, vertices in $B_j$ are removed and their outgoing edges are relaxed. Relaxations may move vertices into lower-index buckets ($k \geq j$).
+    \item This process repeats until $B_j$ becomes empty, at which point the algorithm moves to the next non-empty bucket.
+\end{itemize}
+
+\noindent
+\textbf{Tuning with $\Delta$:}
+\begin{itemize}
+    \item $\Delta = 1$ makes Delta-stepping equivalent to Dijkstra’s algorithm (fine-grained buckets).
+    \item $\Delta = \infty$ makes it equivalent to Bellman-Ford’s algorithm (single giant bucket).
+    \item Proper choice of $\Delta$ yields a balance between efficiency and parallelism.
+\end{itemize}
+
+\begin{algorithm}[H]
+\caption{Sequential Delta-Stepping SSSP Algorithm}
+\label{alg:Delta}
+\begin{algorithmic}[1]
+\State \textbf{Input:} Graph $G(V,E)$ with $|V| = N$ vertices, $|E| = M$ edges, non-negative weights $w(u,v)$, bucket width $\Delta$, and source $s$.
+\For{each $v \in V$}
+    \State $dist[v] \gets \infty$
+\EndFor
+\State $dist[s] \gets 0$
+\State Place $s$ into $B_0$, and all $v \neq s$ into $B_\infty$
+\While{there exists a non-empty bucket}
+    \State Let $B_j$ be the non-empty bucket with smallest index
+    \While{$B_j \neq \emptyset$} \Comment{Process a phase}
+        \For{each $u \in B_j$}
+            \For{each $(u,v) \in E$} \Comment{Relax outgoing edges}
+                \If{$dist[u] + w(u,v) < dist[v]$}
+                    \State $oldDist \gets dist[v]$
+                    \State $dist[v] \gets dist[u] + w(u,v)$
+                    \State $newDist \gets dist[v]$
+                    \State $l \gets \lfloor (oldDist-1)/\Delta \rfloor$ \Comment{old bucket index}
+                    \State $k \gets \lfloor (newDist-1)/\Delta \rfloor$ \Comment{new bucket index}
+                    \State Migrate $v$ from $B_l$ to $B_k$
+                \EndIf
+            \EndFor
+        \EndFor
+    \EndWhile
+\EndWhile
+\end{algorithmic}
+\end{algorithm}
+
+\subsubsection*{Parallelization Aspects}
+\begin{itemize}
+    \item \textbf{Shared-memory parallelism:} All relaxations within a bucket can be parallelized. Since multiple threads may update the same vertex’s distance, atomic operations are required.
+    \item \textbf{Distributed-memory parallelism:} Vertices are distributed across processors, and each processor maintains its own buckets. To find the globally lowest non-empty bucket, an \texttt{Allreduce} operation is performed. Relaxations proceed in the BSP (Bulk Synchronous Parallel) model.
+    \item Delta-stepping achieves good parallel performance because multiple relaxations can occur simultaneously within a bucket.
+\end{itemize}
+
+\subsubsection{SSSP on GPUs}
+
+On GPUs, the Single Source Shortest Path (SSSP) problem is often solved using variants of the Bellman-Ford algorithm, because it allows massive edge-level parallelism. Each GPU thread can be mapped to an edge (or vertex), enabling thousands of relaxations in parallel. Two common approaches are used:
+
+\begin{itemize}
+    \item \textbf{Topology-driven approach:}  
+    All vertices with finite (non-infinite) tentative distances are processed in every iteration. Each vertex spawns threads that relax all of its outgoing edges. This ensures high parallelism but can lead to \emph{low work efficiency}, because many relaxations may not actually improve any distances.
+    
+    \begin{algorithm}[H]
+    \caption{Topology-driven SSSP Algorithm}
+    \label{alg:topodriven}
+    \begin{algorithmic}[1]
+    \Function{main}{}
+        \For{each $v \in V$}
+            \State $dist[v] \gets \infty$
+        \EndFor
+        \State $dist[s] \gets 0$
+        \State $change \gets 1$
+        \While{$change$}
+            \State $change \gets 0$
+            \State \Call{sssp\_kernel}{$change$}
+        \EndWhile
+    \EndFunction
+    
+    \Function{sssp\_kernel}{INOUT $change$}
+        \For{each $u \in V$ in parallel}
+            \If{$dist[u] \neq \infty$}
+                \For{each $v \in neighbors(u)$}
+                    \If{$dist[u] + w(u,v) < dist[v]$}
+                        \State $dist[v] \gets dist[u] + w(u,v)$
+                        \State $change \gets 1$
+                    \EndIf
+                \EndFor
+            \EndIf
+        \EndFor
+    \EndFunction
+    \end{algorithmic}
+    \end{algorithm}
+    
+    \item \textbf{Data-driven approach:}  
+    Instead of processing all vertices, only those vertices whose distances \emph{changed in the previous iteration} are processed in the current one. This reduces redundant relaxations and improves efficiency. A \texttt{worklist} is maintained to keep track of the active vertices. However, since multiple threads may attempt to update the same vertex simultaneously, \texttt{atomicMin} operations are required to ensure correctness.
+    
+    \begin{algorithm}[H]
+    \caption{Data-driven SSSP Algorithm}
+    \label{alg:datadriven}
+    \begin{algorithmic}[1]
+    \Function{main}{}
+        \For{each $v \in V$}
+            \State $dist[v] \gets \infty$
+        \EndFor
+        \State $dist[s] \gets 0$
+        \State \texttt{worklist\_in} $\gets \{s\}$
+        \State \texttt{worklist\_out} $\gets \emptyset$
+        \While{\texttt{worklist\_in} $\neq \emptyset$}
+            \State \Call{sssp\_kernel}{\texttt{worklist\_in}, \texttt{worklist\_out}}
+            \State \texttt{worklist\_in} $\gets$ \texttt{worklist\_out}
+            \State \texttt{worklist\_out} $\gets \emptyset$
+        \EndWhile
+    \EndFunction
+    
+    \Function{sssp\_kernel}{IN \texttt{worklist\_in}, OUT \texttt{worklist\_out}}
+        \For{each $u \in$ \texttt{worklist\_in} in parallel}
+            \For{each $v \in neighbors(u)$}
+                \If{$dist[u] + w(u,v) < dist[v]$}
+                    \State \texttt{atomicMin}($dist[v]$, $dist[u] + w(u,v)$)
+                    \State Add $v$ to \texttt{worklist\_out}
+                \EndIf
+            \EndFor
+        \EndFor
+    \EndFunction
+    \end{algorithmic}
+    \end{algorithm}
+\end{itemize}
+
+\noindent
+\textbf{Comparison of the two models:}
+\begin{itemize}
+    \item The \emph{topology-driven} model achieves high parallelism but may perform many unnecessary relaxations, leading to poor work efficiency. It does not need atomics. This is because SSSP has monotonicity property: the distance value of a vertex is non-increasing. This property is utilized in topology-driven version to avoid atomics. 
+    \item The \emph{data-driven} model avoids redundant work by focusing only on active vertices, but requires atomic updates (such as \texttt{atomicMin}), which may cause contention and lost updates in highly parallel settings.
+\end{itemize}
+
+In parallel graph algorithms, especially those executed on GPUs, two of the most significant challenges are (i) reducing the use of costly atomic operations and (ii) ensuring balanced workload distribution across threads. These issues become more prominent in large-scale graphs, particularly scale-free graphs that follow a power-law distribution of vertex degrees as shown in figure~\ref{fig:powerlaw}.
+\begin{figure}
+    \centering
+    \includegraphics[width=0.5\linewidth]{images/10-parallel-algorithms/powerlaw.png}
+    \caption{Power-Law Distribution of vertex degrees}
+    \label{fig:powerlaw}
+\end{figure}
+Since all active vertices with non-infinite distances are processed in every iteration, the issue of \textbf{lost updates} does not cause incorrectness. Even if an update to a vertex is lost in a particular iteration, it will be reconsidered in the subsequent iteration. This is because the thread corresponding to the vertex with the minimum distance will eventually get its turn in the next iteration, ensuring correctness over time.
+
+\paragraph{Reducing Atomics in Atomic Addition to Worklists}
+Updating worklists often requires atomic operations, which can create performance bottlenecks. Several strategies can be used to reduce the frequency of atomics:
+
+\paragraph{Work Chunking.}  
+Instead of performing an atomic update for every individual element added to the worklist, multiple elements can be aggregated into a chunk. The atomic operation is then performed only once for the entire chunk, thereby reducing contention.  
+
+\paragraph{Prefix Sums.}  
+An alternative approach is to use prefix sums to precompute offsets for inserting elements into the worklist. This avoids atomic updates altogether. Furthermore, prefix sums can be constructed in a hierarchical fashion (hierarchical prefix sums), where partial sums are first computed locally within warps or blocks, and then combined at a higher level to obtain the global prefix sum.
+
+{Redundancy in Worklists}
+A common issue is that two or more threads may attempt to add the same neighbor vertex to the worklist. This can lead to a large number of duplicates, significantly increasing the workload. Two strategies are commonly used to avoid redundancy:
+
+\begin{itemize}
+    \item \textbf{Post-Processing Filtering:} A separate kernel is launched after worklist construction to remove duplicates.  
+    \item \textbf{Hash-Based Culling:} Each thread uses a hash function to check whether a neighbor has already been added to the worklist before inserting it. This prevents duplicates at the source but comes with the cost of hash table lookups.
+\end{itemize}
+
+\subsubsection*{Load Balancing}
+One of the major challenges in graph algorithms is handling \textbf{load imbalance} among threads. This is particularly important for modern large-scale graphs, such as those derived from social networks, which are typically \textbf{scale-free}. These graphs follow a \emph{power-law degree distribution}, meaning that while most vertices have a small degree, a few vertices have extremely high degrees (hubs). This causes severe imbalance: some threads must process a very large number of neighbors, while others have relatively little work.
+
+\paragraph{Workload Decomposition.}  
+A straightforward method is to decompose edges across threads in a block distribution manner. This distributes the adjacency lists of vertices across multiple threads, as illustrated in Figure~\ref{fig:workloaddecomposition}. This approach ensures that no single thread is overloaded with the neighbors of a high-degree vertex.
+\begin{figure}
+    \centering
+    \includegraphics[width=0.65\linewidth]{images/10-parallel-algorithms/threadwload.png}
+    \caption{Workload Decomposition}
+    \label{fig:workloaddecomposition}
+\end{figure}
+\paragraph{Node Splitting.}  
+Another strategy is to split each high-degree vertex into multiple \textbf{virtual nodes}. Each virtual node is assigned only a subset of the original vertex’s neighbors. As a result, a high-degree vertex is represented by multiple low-degree virtual nodes, and the workload is evenly distributed among threads. This method is particularly effective in balancing workloads in scale-free graphs. An example as shown in figure~\ref{fig:nodesplit}.
+\begin{figure}[ht]
+    \centering
+    \includegraphics[width=0.65\linewidth]{images/10-parallel-algorithms/nodesplit.png}
+    \caption{Node Splitting}
+    \label{fig:nodesplit}
+\end{figure}
+
+\subsection{All-Pairs Shortest Paths (APSP)}
+The goal of the All-Pairs Shortest Paths (APSP) problem is to determine the shortest paths between every pair of vertices in a graph. A straightforward approach is to apply Dijkstra's algorithm (for single-source shortest paths, SSSP) repeatedly, once for each source vertex. In parallel computing, two main formulations are commonly used:
+
+\begin{itemize}
+    \item \textbf{Source-Partitioned Formulation:}  
+    The set of vertices is partitioned across processors, and each processor is responsible for running SSSP from its assigned source vertices. This approach is effective when the number of processors $p \leq n$, where $n$ is the number of vertices. Since each processor works independently on its sources, no communication is required. However, the parallelism is limited to at most $n$ processors. The time complexity in this formulation is proportional to the sequential time for SSSP multiplied by $\frac{n}{p}$.
+    
+    \item \textbf{Source-Parallel Formulation:}  
+    In this approach, the SSSP computation for a single source vertex is parallelized across a subset of processors. Each source vertex is assigned to a subset of processors, and all sources are processed in this manner. This method enables hierarchical parallelization, where both inter-source and intra-source parallelism are exploited. Consequently, more parallelism is available compared to the source-partitioned formulation. The time complexity depends on the parallel efficiency of the chosen SSSP algorithm when distributed among multiple processors.
+\end{itemize}
+
+\subsubsection{Floyd's Algorithm: All-Pairs Shortest Paths (APSP)}
+Mesh-based Cartesian topology is another popular model.  
+Consider a subset $S=\{V_1,V_2,\ldots, V_k\}$ of vertices for some $k \leq n$.  
+We are interested in finding the shortest path between $V_i$ and $V_j$.  
+
+Consider all paths from $V_i$ to $V_j$ whose intermediate vertices belong to the set $S$.  
+Let $p_{i,j}^{(k)}$ be the minimum-weight path among them, with weight $d_{i,j}^{(k)}$.  
+
+\begin{itemize}
+    \item If $V_k$ is \textbf{not} in the shortest path, then
+    \[
+        p_{i,j}^{(k)} = p_{i,j}^{(k-1)}.
+    \]
+    \item If $V_k$ \textbf{is} in the shortest path, then the path is broken into two parts:
+    one from $V_i$ to $V_k$ and the other from $V_k$ to $V_j$. Thus,
+    \[
+        d_{i,j}^{(k)} = \min\{d_{i,j}^{(k-1)}, \; d_{i,k}^{(k-1)} + d_{k,j}^{(k-1)}\}.
+    \]
+\end{itemize}
+
+The length of the shortest path from $V_i$ to $V_j$ is therefore given by $d_{i,j}^{(n)}$.  
+In general, the solution is represented as the matrix $D^{(n)}$.  
+
+\medskip
+\noindent
+We now discuss the \textbf{parallel formulation} (2-D block mapping).  
+Imagine processors laid out in a 2D mesh. During the $k$th iteration, each process $P_{i,j}$ needs certain segments of the $k$th row and $k$th column of the matrix $D^{(k-1)}$.  
+
+For computing $d_{l,r}^{(k)}$, the following values are required:
+\begin{itemize}
+    \item $d_{l,k}^{(k-1)}$ (from a process along the same row),
+    \item $d_{k,r}^{(k-1)}$ (from a process along the same column).
+\end{itemize}
+
+During the $k$th iteration, each of the $\sqrt{p}$ processes containing part of the $k$th row sends it to the remaining $\sqrt{p}-1$ processes in the same column. Similarly, each process containing part of the $k$th column sends it to the other processes in the same row.  
+
+Hence, the parallel time complexity is determined by the cost of these broadcasts along rows and columns. Refer ~\cite{kumar1994introduction} sections 10.2-10.4,11.4.1-11.4.6.
+
+\subsection{Minimal Spanning Tree - Prim's Algorithm}
+A \textit{spanning tree} of a graph $G(V,E)$ is a subgraph that contains all the vertices of $G$ and is a tree. A \textit{minimum spanning tree} (MST) is a spanning tree with the minimum possible sum of edge weights.  
+
+Prim's algorithm for MST construction follows a structure similar to Dijkstra's algorithm for Single-Source Shortest Paths (SSSP). The idea is as follows:  
+
+\begin{itemize}
+    \item Maintain a set $V_t \subseteq V$ that holds the vertices currently included in the MST. Initially, $V_t$ contains a single arbitrary vertex $r$, chosen as the root.  
+    \item Maintain an array $d[v]$ for $v \in (V - V_t)$, where $d[v]$ stores the weight of the lightest edge connecting $v$ to any vertex in $V_t$. Initially, $d[v] = w[r,v]$, i.e., the weight of the edge between $r$ and $v$.  
+    \item At each step, select the vertex $u$ (outside $V_t$) with the minimum $d[u]$ value. Add $u$ to $V_t$.  
+    \item Update the values of $d[v]$ for all $v \notin V_t$ as $d[v] = \min(d[v], w[u,v])$.  
+\end{itemize}
+
+This procedure continues until all vertices are included in $V_t$, thereby forming the MST. The sequential time complexity of Prim’s algorithm using the adjacency matrix representation is $O(n^2)$.
+
+\subsubsection*{Parallelization}
+For parallelization, the set $V$ and the $d$ array are partitioned across $P$ processors. The steps are as follows:
+
+\begin{enumerate}
+    \item Each processor independently finds the local minimum value of $d[v]$ among the vertices assigned to it.  
+    \item A global reduction operation is performed across all processors to determine the global minimum $d[u]$.  
+    \item The processor that owns $u$ marks it as belonging to $V_t$ and broadcasts the identity of $u$ to all processors.  
+    \item Each processor updates its local portion of the $d$ array using the edge weights $w[u,v]$. This requires that the processor responsible for $v$ has access to $w[u,v]$. To facilitate this, a one-dimensional block distribution of the adjacency matrix is used.  
+\end{enumerate}
+
+The parallel time complexity is:
+\[
+O\left(\frac{n^2}{P}\right) + O(n \log P),
+\]
+where the first term arises from the local computation and the second from the $n$ global reductions needed to determine the minimum at each step. For further reading refer~\cite{kumar1994introduction} from pages 432, and pages 438 onwards.
+
+
+\subsection{Graph Partitioning} 
+For many parallel graph algorithms, the input graph must be divided among multiple processors so that computations can be distributed effectively. This process is known as \emph{graph partitioning}. Each processor is responsible for handling one partition of the graph. Two key criteria are considered when partitioning a graph:
+\begin{itemize}
+    \item The partitions must be \textbf{balanced}, so that all processors have approximately the same amount of work. If partitions are unbalanced, some processors will remain idle while others continue working, which reduces efficiency.
+    \item The \textbf{edge cuts} between partitions must be minimal. An edge cut refers to an edge whose endpoints lie in different partitions. Since communication is required across processors to handle such edges, minimizing edge cuts reduces communication overhead.
+\end{itemize}
+
+Several methods exist for graph partitioning:
+\begin{itemize}
+    \item \textbf{BFS-based partitioning:} Perform a breadth-first search (BFS) and descend down the BFS tree until the cumulative number of nodes is equal to the desired partition size. This method is simple and works well when node distribution is uniform.
+    \item \textbf{Multilevel partitioning:} A more advanced technique that works in stages. First, the graph is coarsened (reduced to a smaller graph), then partitioned, and finally refined back to the original graph size. This approach is widely used in practice due to its effectiveness in balancing partitions and minimizing edge cuts.
+    \item \textbf{Kernighan–Lin method:} A classical iterative method that improves an initial partition by repeatedly swapping nodes between partitions to reduce edge cuts.
+\end{itemize}
+
+We now focus on the \textbf{Kernighan–Lin method}, which is suitable for partitioning graphs without requiring nodal coordinates. The algorithm begins with an initial partition and then iteratively improves it. Although the original Kernighan–Lin algorithm (1970) has a computational cost of $O(N^3)$, it is relatively easy to understand. An improvement by Fiduccia and Mattheyses (1982) reduces the cost to $O(|E|)$, which is much better in practice, though more complicated to implement.
+
+Let $G=(N,E,W_E)$ be a weighted graph with nodes $N$, edges $E$, and edge weights $W_E$. The graph is partitioned into two equal subsets of nodes, $A$ and $B$, such that $|A|=|B|$. The cost of a partition is defined as
+\[
+T = \text{cost}(A,B) = \sum \{ W(e) \mid e \text{ connects a node in $A$ to a node in $B$} \}.
+\]
+The objective is to find subsets $X \subseteq A$ and $Y \subseteq B$ with $|X|=|Y|$ such that swapping $X$ and $Y$ reduces the cost. After swapping, the new partitions are
+\[
+newA = (A - X) \cup Y, \quad newB = (B - Y) \cup X,
+\]
+and the new cost satisfies
+\[
+newT = \text{cost}(newA, newB) < \text{cost}(A,B).
+\]
+
+This process is repeated until no further improvement is possible. The challenge is to compute $newT$ efficiently for many possible swaps. To achieve this, the algorithm introduces the following definitions:
+\begin{itemize}
+    \item $E(a)$: the \emph{external cost} of a node $a \in A$, defined as the sum of weights of edges connecting $a$ to nodes in $B$.
+    \item $I(a)$: the \emph{internal cost} of a node $a \in A$, defined as the sum of weights of edges connecting $a$ to other nodes in $A$.
+    \item $D(a) = E(a) - I(a)$: the net cost associated with $a$. Moving $a$ from $A$ to $B$ would reduce $T$ by $D(a)$.
+    \item $E(b), I(b), D(b)$ are defined analogously for a node $b \in B$.
+\end{itemize}
+
+When swapping a pair $X=\{a\}$ and $Y=\{b\}$, the new cost becomes
+\[
+newT = T - (D(a) + D(b) - 2W(a,b)) = T - \text{gain}(a,b),
+\]
+where $\text{gain}(a,b)$ measures the improvement obtained by swapping $a$ and $b$.  
+
+After each swap, the $D$ values of the remaining nodes must be updated. For example:
+\[
+newD(a') = D(a') + 2W(a',b) - 2W(a',a), \quad \text{for all $a' \in A, a' \neq a$},
+\]
+\[
+newD(b') = D(b') + 2W(b',a) - 2W(b',b), \quad \text{for all $b' \in B, b' \neq b$}.
+\]
+
+\begin{algorithm}[H]
+\caption{Kernighan--Lin Algorithm}
+\label{alg:kernighan-lin}
+\begin{algorithmic}[1]
+\Function{Kernighan-Lin}{$A,B$}
+    \State Compute $T = cost(A,B)$ for initial $A,B$ \Comment{$O(|N|^2)$}
+    \Repeat
+        \State Compute $D(n)$ for all $n \in N$ \Comment{$O(|N|^2)$}
+        \State Unmark all nodes in $N$ \Comment{$O(|N|)$}
+        \While{there are unmarked nodes} \Comment{$|N|/2$ iterations}
+            \State Find an unmarked pair $(a,b)$ maximizing $\text{gain}(a,b)$ \Comment{$O(|N|^2)$}
+            \State Mark $a$ and $b$, but do not swap yet \Comment{$O(1)$}
+            \State Update $D(n)$ for all unmarked $n$ as if $a$ and $b$ were swapped \Comment{$O(|N|)$}
+        \EndWhile
+        \State From the sequence $(a_1,b_1),\ldots,(a_k,b_k)$ with gains, pick $m$ maximizing total gain \Comment{$O(|N|)$}
+        \If{total gain $> 0$}
+            \State Update $A = A - \{a_1,\ldots,a_m\} \cup \{b_1,\ldots,b_m\}$ \Comment{$O(|N|)$}
+            \State Update $B = B - \{b_1,\ldots,b_m\} \cup \{a_1,\ldots,a_m\}$ \Comment{$O(|N|)$}
+            \State Update $T = T - \text{gain}$ \Comment{$O(1)$}
+        \EndIf
+    \Until{gain $\leq 0$}
+\EndFunction
+\end{algorithmic}
+\end{algorithm}
+
+Another idea is to use divide and conquer strategy. A master node creates two partitions, keeps one for itself and gives the other partition to another processor. Further partitioning by the two processors and so on.
+
+\subsubsection{Multi-level Partitioning}
+We now describe an algorithm for \emph{$k$-way multilevel partitioning}, which is widely used for partitioning large graphs. The algorithm proceeds in three distinct phases: \textbf{coarsening}, \textbf{partitioning}, and \textbf{refinement (uncoarsening)}.
+
+\paragraph{Coarsening}
+In this phase, a sequence of progressively smaller graphs is constructed from the input graph by \emph{collapsing vertices together}. This transformation reduces the problem size and makes partitioning more tractable.  
+
+The process of collapsing is formulated as a \emph{maximal matching problem}. A \emph{matching} is defined as a set of edges such that no two edges share a common vertex, i.e., the edges are not incident on the same vertices. A \emph{maximal matching} is a matching where no additional edge can be added without violating this property.  
+
+Among the possible maximal matchings, a common heuristic is to choose a \emph{heaviest edge matching}, which prioritizes collapsing along edges with larger weights. This heuristic tends to preserve the structure of the graph while effectively reducing its size.  
+
+The process continues until the number of vertices is sufficiently reduced, resulting in a much smaller \emph{coarsest graph}.  
+
+\paragraph{Partitioning}
+Once the coarsest graph has been constructed, a $k$-way partition is computed directly on this small graph. Because the graph is small, standard partitioning methods can be applied efficiently.  
+
+\paragraph{Refinement (Uncoarsening)}
+After the coarsest graph has been partitioned, the partitioning is projected back to the original graph through a sequence of refinement steps. At each intermediate level of the uncoarsening process, the current partitioning is improved using a $k$-way refinement algorithm.  
+
+A simple and effective refinement strategy is a \emph{randomized algorithm} that allows vertices to move between partitions in order to reduce edge cuts and improve balance. For a given vertex $v$, let its neighborhood $N(v)$ denote the set of partitions that contain the vertices adjacent to $v$. In each iteration, vertices are visited in a random order, and a vertex $v$ may be moved to one of its neighboring partitions $N(v)$ if one of the following criteria is satisfied:
+\begin{itemize}
+    \item The move reduces the total edge cut while maintaining partition balance.
+    \item The move improves the balance of the partitions while keeping the edge cut unchanged.
+\end{itemize}
+
+This refinement process is repeated until no further reduction in edge cut is achieved, at which point the algorithm terminates. The result is a balanced $k$-way partition of the original graph with minimized communication overhead. For further readings refer~\cite{karypis1996parallel}, for MPI refer~\cite{gilbert1987parallel}.
+
+\subsection{Graph Coloring}
+Given a graph $G=(V,E)$, an \emph{$s$-coloring} of $G$ is defined as a mapping $\sigma:V \mapsto \{1,2,\ldots,s\}$ such that for every edge $(i,j) \in E$, the condition $\sigma(i) \neq \sigma(j)$ holds. In other words, no two adjacent vertices share the same color.  
+
+The minimum value of $s$ for which such a coloring exists is called the \emph{chromatic number} of $G$. The graph coloring problem is therefore to color the vertices of the graph using exactly the chromatic number of colors. Since finding the chromatic number is an NP-complete problem, efficient parallel algorithms are of significant interest.  
+
+\paragraph{General Parallel Graph Coloring Algorithm}  
+The general idea of parallel graph coloring is to iteratively find \emph{independent sets} of vertices and assign colors to them in parallel. An independent set is a set of vertices with no edges between them, meaning they can all be assigned the same color simultaneously.
+
+\begin{algorithm}[H]
+\caption{Parallel Coloring}
+\label{alg:parallel-coloring}
+\begin{algorithmic}[1]
+\Function{ParallelColoring}{$G=(V,E)$}
+    \State $U \gets V$ \Comment{Set of uncolored vertices}
+    \State $G' \gets G$ \Comment{Induced subgraph of uncolored vertices}
+    \While{$G'$ is not empty} \Comment{Repeat until all vertices are colored}
+        \State In parallel, find an independent set $I$ in $G'$
+        \State Assign a new color to all vertices in $I$
+        \State $U \gets U \setminus I$ \Comment{Remove colored vertices}
+        \State $G' \gets$ subgraph induced by $U$
+    \EndWhile
+\EndFunction
+\end{algorithmic}
+\end{algorithm}
+
+\paragraph{Parallel Graph Coloring using Maximal Independent Sets (Luby, 1986)}  
+A common approach is to repeatedly compute \emph{maximal independent sets} (MIS). Each MIS can then be colored with a distinct color. The algorithm proceeds as follows:
+\begin{enumerate}
+    \item Initialize $I = \varnothing$, $V' = V$, and $G' = G$.
+    \item While $G'$ is not empty:
+    \begin{enumerate}
+        \item Choose an independent set $I'$ in $G'$.
+        \item Update $I \gets I \cup I'$, and remove $I'$ and its neighbors $N(I')$ from $V'$.
+        \item Let $X = I' \cup N(I')$, then $V' \gets V' \setminus X$, and $G' \gets G(V')$.
+    \end{enumerate}
+\end{enumerate}
+
+For selecting $I'$, a Monte Carlo heuristic is used:
+\begin{enumerate}
+    \item Each vertex $v \in V'$ is assigned a distinct random number $p(v)$.
+    \item A vertex $v$ belongs to $I'$ if and only if $p(v) > p(w)$ for all neighbors $w \in adj(v)$.
+\end{enumerate}
+Each MIS is then assigned a unique color.  
+
+\textbf{Disadvantage:} This method requires new random numbers at each iteration, which introduces a global synchronization step among processors, reducing parallel efficiency.  
+
+\paragraph{Block Partition Based Coloring (Gebremedhin and Manne, 2003)}  
+Another parallel strategy is to partition the vertices into $p$ blocks and perform a block-wise parallel coloring.  
+
+\begin{algorithm}[H]
+\caption{Block Partition Based Coloring}
+\label{alg:block-partition-coloring}
+\begin{algorithmic}[1]
+\Function{BlockPartitionBasedColoring}{$(G,p)$}
+    \State Partition $V$ into $p$ blocks $V_1, \ldots, V_p$ such that 
+    \[
+    \left\lfloor \tfrac{n}{p} \right\rfloor \leq |V_i| \leq \left\lceil \tfrac{n}{p} \right\rceil
+    \]
+    \For{$i=1$ to $p$} \textbf{do in parallel}
+        \For{each $v_j \in V_i$} \Comment{Pseudo-coloring phase}
+            \State Assign the smallest legal color to $v_j$
+            \State Barrier synchronize after each coloring step
+        \EndFor
+    \EndFor
+\EndFunction
+\end{algorithmic}
+\end{algorithm}
+
+This algorithm relies on block decomposition of vertices and ensures that each processor works on its assigned subset of vertices. The barrier synchronization step is essential to guarantee that all color assignments remain valid across processors.
+
+For further details look at the following references, ~\cite{yoo2005scalable,harish2007accelerating,luby1985simple,gebremedhin2000scalable}.
+
+\subsection{Community Detection}
+Given a graph, the goal is to partition it into communities such that related vertices are assigned to the same community.  
+The following metric is widely used:
+
+\begin{itemize}
+    \item \textbf{Modularity}: A measure to evaluate the quality of a community. It measures the fraction of edges that lie within the community compared to the expected fraction that would exist in a random graph with the same vertex and degree distributions.
+    \[
+    Q = \frac{1}{2m} \sum_{i,j}\left(A_{ij} -\frac{k_i k_j}{2m}\right)\delta(c_i,c_j)
+    \]
+    where:
+    \begin{itemize}
+        \item $m$: sum of all the edge weights
+        \item $k_i$: weighted degree of vertex $i$
+        \item $c_i$: community that contains vertex $i$
+        \item $\delta(c_i,c_j)=1$ if $c_i=c_j$, otherwise $0$
+    \end{itemize}
+\end{itemize}
+
+Alternatively, modularity can be expressed as:
+\[
+Q=\sum_{c\in C}\left(\frac{e_c}{2m} - \left(\frac{a_c}{2m}\right)^2\right)
+\]
+where
+\[
+e_c = \sum_{\substack{i,j \in c \\ (i,j)\in E}} w_{ij}, 
+\qquad a_c=\sum_{i\in c} k_i.
+\]
+
+\subsubsection{Louvain Method}
+The Louvain method is a multi-phase, multi-iteration heuristic that iteratively improves community quality until the gain in modularity becomes negligible. Each iteration performs a complete sweep of the graph, followed by graph coarsening between phases.
+
+Each phase runs for multiple iterations until convergence. Initially, each vertex is its own community. In each iteration:
+\begin{itemize}
+    \item The gain in modularity is calculated when moving a vertex to each of its neighboring communities.
+    \item If the gain is positive, the vertex is moved.
+\end{itemize}
+Iterations continue until convergence. At the end of a phase, vertices in the same community are collapsed.
+
+\begin{algorithm}[H]
+\caption{Serial Louvain Algorithm}
+\label{alg:serialLouvian}
+\begin{algorithmic}[1]
+  \Function{BlockPartitionBasedColoring}{$G, p$}
+    \Require Graph $G=(V,E)$, threshold $\tau$
+    \Require Initial community assignment $C_{\mathrm{init}}$
+    \State $Q_{\mathrm{prev}} \gets -\infty$
+    \State $C_{\mathrm{curr}} \gets$ initialize each vertex in its own community
+    \While{true}
+      \ForAll{$v \in V$}
+        \State $N(v) \gets$ neighboring communities of $v$
+        \State $\text{targetComm} \gets \arg\max_{t \in N(v)} \Delta Q(v \to t)$
+        \If{$\Delta Q(v \to \text{targetComm}) > 0$}
+          \State Move $v$ to $\text{targetComm}$ and update $C_{\mathrm{curr}}$
+        \EndIf
+      \EndFor
+      \State $Q_{\mathrm{curr}} \gets \text{ComputeModularity}(V,E,C_{\mathrm{curr}})$
+      \If{$Q_{\mathrm{curr}} - Q_{\mathrm{prev}} \leq \tau$}
+        \State \textbf{break}
+      \Else
+        \State $Q_{\mathrm{prev}} \gets Q_{\mathrm{curr}}$
+      \EndIf
+    \EndWhile
+  \EndFunction
+\end{algorithmic}
+\end{algorithm}
+
+
+\noindent \textbf{Challenges in Parallelization:}  
+\begin{itemize}
+    \item Community updates lag due to significant communication overhead at every iteration of every phase.
+    \item Modularity calculation requires global accumulation of weights, hence global collectives.
+    \item New vertex-community mappings must be communicated at the end of every phase.
+\end{itemize}
+
+\begin{algorithm}[H]
+\caption{Parallel Louvain Algorithm}
+\label{alg:louvain-parallel}
+\begin{algorithmic}[1]
+\Function{LouvainIteration}{$G_i,C_{curr}$}
+    \State $V_g \gets$ Exchange ghost vertices in $G_i$
+    \While{true}
+        \State Send latest information on local vertices that are ghost vertices in remote processes
+        \State Receive latest information on all ghost vertices
+        \ForAll{$v \in V_i$}
+            \State Compute $\Delta Q$ for moving $v$ to each neighboring community
+            \State Determine target community $t$ for $v$ maximizing $\Delta Q$
+            \State Update community information for both source and destination of $v$
+            \State Send updated ghost community info to owner processes
+            \State $C_{info} \gets$ receive and update local community info
+        \EndFor
+        \State $currMod_i \gets$ Compute modularity on $G_i$ and $C_{info}$
+        \State $currMod \gets$ all-reduce $\sum_i currMod_i$
+        \If{$currMod - prevMod \leq \tau$}
+            \State \textbf{break}
+        \EndIf
+        \State $prevMod \gets currMod$
+    \EndWhile
+    \State \Return $prevMod$
+\EndFunction
+\end{algorithmic}
+\end{algorithm}
+
+One of the major communication costs is exchanging ghost vertex information.  
+\textbf{Observation:} The rate of modularity increase decreases with iterations (diminishing returns). This can be exploited by dropping certain vertices from computation and communication. Vertices are marked as active or inactive probabilistically.
+
+If a vertex has not moved recently, the probability of it staying active is reduced:
+\[
+P_{v,k} = 
+\begin{cases}
+    P_{v,k-1}(1-\alpha), & \text{if } C_{v,k-1} = C_{v,k-2}, \\
+    1, & \text{otherwise}.
+\end{cases}
+\]
+
+Within a node, concurrent updates need locking. However, non-colliding vertices can be identified and updated concurrently without locks.  
+
+For further details refer to~\cite{ghosh2018distributed}.

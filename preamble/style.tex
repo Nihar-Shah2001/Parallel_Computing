@@ -1,0 +1,44 @@
+% ------------------------------------------------
+% List spacing
+% ------------------------------------------------
+\setlist[itemize]{itemsep=0.2em, parsep=0pt, topsep=0.3em, leftmargin=2em}
+\setlist[enumerate]{itemsep=0.2em, parsep=0pt, topsep=0.3em, leftmargin=2em}
+\setlist[description]{itemsep=0.2em, parsep=0pt, topsep=0.3em, leftmargin=2em}
+
+% ------------------------------------------------
+% Hyperlinks and metadata
+% ------------------------------------------------
+\hypersetup{
+    colorlinks=true,
+    linkcolor=blue,
+    filecolor=magenta,
+    urlcolor=cyan,
+    pdftitle={Notes on Parallel Computing},
+    pdfauthor={Nihar Shah},
+    pdfkeywords={Parallel Computing, OpenMP, MPI, CUDA, HPC},
+}
+
+\newcommand{\weblink}[2]{\href{#1}{\textcolor{blue}{#2}}}
+
+% ------------------------------------------------
+% Headers and footers
+% ------------------------------------------------
+\setlength{\headheight}{14.49998pt}
+\pagestyle{fancy}
+\fancyhf{}
+\rhead{Page \thepage\ of \pageref{LastPage}}
+\lhead{Parallel Computing}
+\renewcommand{\headrulewidth}{1pt}
+\renewcommand{\footrulewidth}{1pt}
+
+% ------------------------------------------------
+% Chapter and TOC styling
+% ------------------------------------------------
+\titleformat{\chapter}[display]
+  {\normalfont\bfseries\Huge}{\chaptername\ \thechapter}{20pt}{\Huge}
+
+\renewcommand{\cftchapfont}{\bfseries}
+\renewcommand{\cftchappagefont}{\bfseries}
+
+% Optional: chapters start without blank page
+\let\cleardoublepage\clearpage

@@ -1,0 +1,226 @@
+\chapter{PRAM Model}
+\section{Introduction}
+PRAM stands for \textbf{Parallel Random Access Machine}. It is an abstract computational model designed to help researchers and developers formulate parallel algorithms without being constrained by the underlying hardware limitations. The model assumes an idealized parallel computer in which:
+
+\begin{itemize}
+    \item There are an arbitrary number of processors.
+    \item All processors operate synchronously in lockstep, i.e., they follow a global clock.
+    \item All processors have uniform access to a shared memory in constant time.
+\end{itemize}
+
+This abstraction allows algorithm designers to focus purely on the parallelism inherent to the algorithm, avoiding details like message passing, memory latency, synchronization overhead, or communication costs. Thus, PRAM enables the study of algorithmic efficiency in an idealized setting, decoupled from real-world hardware complexity.
+
+\section{Benefits of PRAM}
+There are several significant benefits of using the PRAM model for designing and analyzing parallel algorithms:
+
+\begin{enumerate}
+    \item \textbf{Architectural Independence:} PRAM ignores machine-specific characteristics such as network topology or memory hierarchies. This allows for the creation of portable high-level parallel algorithms that can later be adapted to a wide variety of parallel architectures.
+    
+    \item \textbf{Upper and Lower Bounds:} The model provides a clean theoretical framework to establish asymptotic upper and lower bounds on time and work (i.e., total number of operations across all processors), which helps in understanding the inherent difficulty of problems and guides optimal parallelization strategies.
+    
+    \item \textbf{Simplified Design Space:} By abstracting away low-level concerns, PRAM simplifies the process of algorithm design and analysis. Once a theoretically efficient PRAM algorithm is developed, it can be transformed (possibly with some compromises) into a practical algorithm suited for real hardware.
+    
+    \item \textbf{Basis for Real Machines:} Many ideas from PRAM algorithms inspire actual parallel programming techniques. The PRAM model can serve as a high-level blueprint for designing efficient parallel programs on real systems, such as multi-core CPUs, shared memory systems, or GPUs.
+    
+    \item \textbf{Inspiration for Architecture Design:} PRAM algorithms often reveal the theoretical maximum parallelism possible for a given problem. This can drive hardware designers to develop architectures (e.g., SIMD processors, GPU thread hierarchies) that attempt to approximate such ideal parallelism.
+    
+    \item \textbf{Applicability to Modern Architectures:} Although no machine can truly realize the PRAM model due to communication and synchronization limitations, many modern architectures like GPUs can emulate aspects of PRAM using shared memory and thousands of lightweight threads. Hence, PRAM remains relevant and influential in the design of efficient GPU-based algorithms.
+\end{enumerate}
+In a nutshell, it allows parallel-algorithm designers to treat processing power as unlimited and ignore the complexity of inter-process communication thus helping to write precursor parallel algorithm without any architecture constraints.
+
+\section{PRAM Architecture Model}
+
+The PRAM architecture consists of the following core components:
+
+\begin{itemize}
+    \item \textbf{Control Unit:} Coordinates and synchronizes the actions of all processors. All processors follow the same instruction in lockstep, adhering to the SIMD (Single Instruction, Multiple Data) paradigm.
+    
+    \item \textbf{Global Shared Memory:} A single memory space accessible by all processors. Each memory cell can be accessed in constant time, and all processors share this memory space.
+    
+    \item \textbf{Unbounded Set of Processors:} The PRAM model assumes an unlimited number of processors, each having a small amount of private memory for intermediate computations.
+\end{itemize}
+
+The processors execute in a SIMD model. Each active processor operates in the following cycle:
+\begin{enumerate}
+    \item \textbf{Read} a value from global memory.
+    \item \textbf{Perform} a local computation using its private memory.
+    \item \textbf{Write} the result back to global memory.
+\end{enumerate}
+
+\subsection{Memory Access Models}
+The main distinction between different types of PRAM models lies in how they handle memory access conflicts, especially when multiple processors try to read from or write to the same memory location simultaneously.
+
+\begin{itemize}
+    \item \textbf{EREW (Exclusive Read Exclusive Write):} No two processors can access the same memory cell for reading or writing in the same time step. This is the most restrictive model.
+    
+    \item \textbf{CREW (Concurrent Read Exclusive Write):} Multiple processors are allowed to read from the same memory location simultaneously, but only one processor can write to a memory location at any given time.
+    
+    \item \textbf{CRCW (Concurrent Read Concurrent Write):} Multiple processors can read from and write to the same memory location in the same time step. The model defines additional rules to resolve write conflicts:
+    \begin{itemize}
+        \item \textbf{COMMON:} All processors attempting to write to a memory cell must write the same value.
+        \item \textbf{ARBITRARY:} An arbitrary processor among the contenders is chosen to perform the write.
+        \item \textbf{PRIORITY:} The processor with the lowest index (or priority) among those attempting the write wins and its value is written.
+    \end{itemize}
+\end{itemize}
+
+\subsection{Model Equivalence}
+Although these models differ in power and ease of programming, they are computationally equivalent in the theoretical sense. That is, an algorithm designed for one PRAM model can be simulated on another model with at most a logarithmic time overhead.
+
+For instance, a CRCW-PRIORITY algorithm can be simulated on an EREW-PRAM with an overhead of at most $O(\log P)$ time, where $P$ is the number of processors. This allows algorithm designers to choose a simpler model for the design phase (e.g., CRCW) and later convert or adapt it for implementation in a more restrictive model (e.g., EREW or CREW).
+
+\section{Steps in PRAM Algorithm}
+
+PRAM algorithms typically follow two broad phases:
+
+\begin{itemize}
+    \item \textbf{Phase 1: Processor Activation.} A sufficient number of processors are activated based on the size of the input and the nature of the task.
+    \item \textbf{Phase 2: Parallel Computation.} The activated processors execute computations in parallel, according to the model's access rules (e.g., EREW, CREW, or CRCW).
+\end{itemize}
+
+\subsection{Example: Binary Tree Reduction}
+
+Binary tree-based reduction is a classic example of a PRAM algorithm. The goal is to reduce an array of $n$ elements using an associative operation (e.g., sum, min, max) into a single value.
+
+In this algorithm, the input array is treated as the leaves of a binary tree. In each step, $n/2$ processors are used to pair and combine adjacent elements. The result is stored in a smaller array of size $n/2$, and the process repeats on this reduced array. After $\log_2 n$ steps, the final result is obtained at the root.
+
+This reduction can be efficiently implemented using the EREW PRAM model, as each processor reads from and writes to distinct memory locations in every step.
+
+\subsection{Example: Prefix Sum Calculation}
+
+Another important operation in parallel computing is the prefix sum (also called the scan operation). Given an array $A$ of $n$ elements, the prefix sum array $B$ is defined as:
+\[
+B[i] = \sum_{j=0}^{i} A[j], \quad \text{for } 0 \leq i < n.
+\]
+
+Prefix sum is a building block for several applications including:
+\begin{itemize}
+    \item Array partitioning based on conditions (e.g., separating odd/even numbers).
+    \item Memory allocation.
+    \item Lock-free synchronization in shared-memory parallel architectures (e.g. refer to parallel quick sort - parallel prefix).
+\end{itemize}
+\subsubsection{Example: Separating Uppercase and Lowercase Letters Using Prefix Sum}
+Prefix sum operations can be used for efficient partitioning of arrays based on a condition.  
+Consider an array of characters containing both uppercase and lowercase letters. The goal is to rearrange the array so that all uppercase letters appear first, followed by all lowercase letters, while preserving the relative order within each group.
+
+\paragraph{Idea:}
+We can assign:
+\[
+flag[i] =
+\begin{cases}
+1, & \text{if element at position $i$ is uppercase}\\
+0, & \text{if element at position $i$ is lowercase}
+\end{cases}
+\]
+Next, we compute the \textbf{prefix sum} of the $flag$ array. This gives us, for each position $i$, the number of uppercase letters encountered up to index $i$.
+
+\paragraph{Procedure:}
+\begin{enumerate}
+    \item Initialize the $flag$ array by scanning the original array and assigning $1$ for uppercase, $0$ for lowercase.
+    \item Compute the prefix sum array $P$ of $flag$ in parallel.
+    \item For each position $i$:
+        \begin{itemize}
+            \item If $P[i]-P[i-1] = 1$ (uppercase), place the element in the \textit{uppercase} output buffer.
+            \item If $P[i]-P[i-1] = 0$ (lowercase), place the element in the \textit{lowercase} output buffer.
+        \end{itemize}
+    \item Concatenate the uppercase buffer and lowercase buffer to obtain the final partitioned array.
+\end{enumerate}
+
+We present a CREW PRAM algorithm for computing prefix sums in $O(\log_2 n)$ time using $n$ processors.
+
+\subsubsection{CREW PRAM Algorithm}
+We assume an input array $A$ of size $n$. The figure~\ref{fig:CREW_prefix} illustrates the algorithm where, in each step, processors concurrently read two elements from the array (concurrent read) and write the sum to the corresponding location (exclusive write). This satisfies the CREW PRAM access constraints.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.6\linewidth]{images/09-pram/CREW_prefix.png}
+    \caption{CREW PRAM-based Prefix Sum Computation}
+    \label{fig:CREW_prefix}
+\end{figure}
+
+The key idea is a bottom-up approach such that at each level of the computation tree, the distance between the elements being added doubles, and the same number of processors ($O(n)$) are used to compute. The total number of parallel steps required is $O(\log_2 n)$.
+
+\subsection{Example: Merging Sorted Lists}
+
+Most PRAM algorithms achieve reduced time complexity by leveraging parallelism at the cost of performing more total operations than an optimal RAM (sequential) algorithm. This trade-off is a common theme in the design of parallel algorithms.
+
+\paragraph{Sequential Case (RAM Model).}  
+Consider merging two sorted lists $A$ and $B$, each containing $n/2$ elements. A standard merge operation proceeds in linear time by maintaining two pointers, one for each list, and repeatedly selecting the smaller of the two current elements. This requires at most $n - 1$ comparisons, yielding a time complexity of $O(n)$, and is work-optimal in the RAM model.
+
+\paragraph{Parallel Case (CREW PRAM Model).}  
+In contrast, we now describe a parallel merging algorithm under the CREW PRAM model using $n$ processors — one assigned to each element of the two lists. The basic idea is as follows:
+
+\begin{itemize}
+    \item Each processor $P_i$ is assigned to element $x_i$ from either list $A$ or $B$ (assume a merged virtual list of size $n$).
+    \item The processor knows the index of $x_i$ in its own list.
+    \item To determine the final position of $x_i$ in the merged output, the processor performs a binary search in the \emph{other} list to find how many elements in that list are smaller than $x_i$.
+    \item The sum of the two ranks (local index and the binary search result) gives the final position of $x_i$ in the merged list.
+\end{itemize}
+
+Each binary search operation takes $O(\log_2 n)$ time, and since there are $n$ processors performing independent binary searches, the total number of operations is $O(n \log_2 n)$.
+
+\paragraph{Time Complexity.}
+\[
+T(n) = O(\log_2 n) \quad \text{(parallel time per processor)}
+\]
+
+\paragraph{Work Complexity.}
+\[
+W(n) = O(n \log_2 n)
+\]
+
+\paragraph{Cost Optimality.}  
+A parallel algorithm is said to be \textit{cost-optimal} if the total work done by all processors matches the best known sequential time complexity. Here, the best sequential algorithm for merging takes $O(n)$ time, but our PRAM algorithm performs $O(n \log_2 n)$ work. Therefore, this algorithm is \textbf{not cost-optimal}.
+
+\paragraph{Remarks.}  
+While the algorithm achieves polylogarithmic time performance, it does so by increasing the total computational work. This is a characteristic trade-off in many PRAM algorithms — achieving low parallel time at the cost of higher overall computation.
+
+More advanced parallel merging algorithms exist that reduce the total work, for example, by using sampling and divide-and-conquer strategies. However, they typically involve more complex coordination among processors.
+
+\subsection{Example: Enumeration Sort}
+
+Enumeration Sort is a comparison-based sorting algorithm that determines the final position of each element in the sorted array by counting the number of elements that are smaller than it.
+
+\paragraph{Sequential Version.}  
+In a traditional sequential implementation, for each element $a_i$, we count the number of elements $a_j$ such that $a_j < a_i$. The count gives the rank or final position of $a_i$ in the sorted array. This requires $O(n^2)$ comparisons in total, and thus the sequential complexity is $O(n^2)$.
+
+\paragraph{Parallel Version: Special CRCW PRAM Model.}  
+We now consider a parallel implementation using a special CRCW (Concurrent Read, Concurrent Write) PRAM model. This version can compute the sorted order in constant time $O(1)$ using $n^2$ processors.
+
+\begin{itemize}
+    \item Each processor $P_{i,j}$ is assigned to compare elements $a[i]$ and $a[j]$ for $i, j \in \{0, 1, \dots, n-1\}$.
+    \item If $a[i] > a[j]$, the processor writes a $1$ to a shared memory location representing $position[i]$, otherwise it writes $0$.
+    \item We assume a special CRCW variant in which if multiple processors write to the same memory location simultaneously, the \textbf{sum} of all written values is stored (i.e., a summation write conflict resolution).
+    \item Thus, $position[i]$ will store the number of elements less than $a[i]$, which corresponds to its rank in the sorted array.
+\end{itemize}
+
+This means that all $n^2$ comparisons can happen in parallel in one step, and all writes to the $position$ array are resolved via concurrent summation, yielding the correct sorted positions in constant time.
+
+\paragraph{Time Complexity.}  
+\[
+T(n) = O(1)
+\]
+
+\paragraph{Work Complexity.}  
+\[
+W(n) = O(n^2)
+\]
+
+\paragraph{Cost Optimality.}  
+This algorithm is \textbf{not cost-optimal} because it performs $O(n^2)$ total operations, whereas the best-known comparison-based sequential sorting algorithms such as Merge Sort or Quick Sort perform $O(n \log_2 n)$ comparisons.
+
+\paragraph{Summary.}  
+Enumeration Sort demonstrates the power of PRAM models in reducing parallel time complexity through massive processor usage. However, such algorithms may be impractical for real-world machines due to their unrealistic assumptions and high processor demands, and they are not cost-efficient compared to optimal sequential or practical parallel algorithms.
+
+\section{Summary}
+
+In summary, PRAM algorithms serve primarily as theoretical constructs that abstract away architectural constraints such as memory latency, bandwidth limitations, and synchronization overhead. Despite being idealized, they are immensely valuable for the following reasons:
+
+\begin{itemize}
+    \item They provide a simple and clean model for designing and analyzing parallel algorithms.
+    \item They allow us to establish upper and lower bounds on the parallel time complexity of problems.
+    \item They guide the design of efficient parallel algorithms that can later be adapted for practical systems such as multicore CPUs or GPUs.
+    \item They help in identifying parallelism in a problem, which is crucial in the early design phase.
+    \item They can even inspire the architecture of specialized parallel machines or hardware accelerators.
+\end{itemize}
+
+While PRAM algorithms may not be directly implementable on real-world systems due to their ideal assumptions (e.g., unlimited processors and zero-cost synchronization), they remain a foundational tool for both education and research in parallel computing. For further details refer~\cite{quinn1994parallel} pages 25-32, 40-42, 256, ~\cite{pacheco2011introduction}.

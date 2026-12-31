@@ -1,0 +1,151 @@
+\section{Parallel Machine Learning}
+
+The $k$-Nearest Neighbors (k-NN) algorithm is widely used for both classification and regression tasks. The commonly used data structure to support efficient k-NN queries is the \textit{k-d tree}. For a given multi-dimensional dataset, a k-d tree is constructed to partition the data space hierarchically. The k-NN algorithm can be broken down into the following two steps:
+\begin{enumerate}
+    \item Construction of the k-d tree:
+    \textbf{Example: k-d Tree Construction}
+A k-d tree (short for \textit{k-dimensional tree}) is a binary space-partitioning data structure that recursively divides the space along alternating coordinate axes. Each split is chosen perpendicular to the axis with the widest spread of points, thereby balancing the partitioning of the data.
+
+Figure~\ref{fig:kdtreeconstruct} illustrates the step-by-step construction of a k-d tree in 2D:
+
+\begin{enumerate}
+    \item \textbf{Initial Step:}  
+    The set of points is placed in a 2D plane (x–y). We first identify the dimension with the widest spread (here, the $x$-axis). A vertical line is drawn to divide the points into two subsets. This becomes the root split, labeled $x|s1$ in the tree structure.
+    
+    \item \textbf{Second Step:}  
+    For each subset, we now alternate the splitting dimension to $y$. A horizontal line divides the subset based on their spread along the $y$-axis. These splits are recorded as nodes ($y|s2$).
+    
+    \item \textbf{Third Step:}  
+    The process continues recursively, alternating between $x$ and $y$ at each level. For example, the left subset is further divided using another vertical line ($x|s3$), while the right subset is divided along $y$ again ($y|s4$).
+    
+    \item \textbf{Leaf Nodes:}  
+    Once a region contains only a single point (or satisfies a stopping condition), the recursion terminates. The final leaves of the tree directly correspond to individual data points, labeled (e.g., $a$, $b$).
+\end{enumerate}
+
+The corresponding k-d tree structure is shown on the right-hand side of the figure, where each internal node represents a splitting hyperplane (here, a line), and each leaf node represents an individual data point.
+
+\begin{figure}[H]
+    \centering
+    \begin{subfigure}[b]{0.45\linewidth}
+        \centering
+        \includegraphics[width=\linewidth]{images/11-parallel-applications/kdtreecon1.png}
+        \caption{Initial partitioning}
+        \label{fig:kdtreecon1}
+    \end{subfigure}
+    \hfill
+    \begin{subfigure}[b]{0.45\linewidth}
+        \centering
+        \includegraphics[width=\linewidth]{images/11-parallel-applications/kdtreecon2.png}
+        \caption{Further recursive partitioning}
+        \label{fig:kdtreecon2}
+    \end{subfigure}
+    \caption{Step-by-step construction of a 2D k-d tree. Each recursive partition divides the set of points along the widest spread dimension, alternating between $x$ and $y$. The resulting binary tree is shown alongside.}
+    \label{fig:kdtreeconstruct}
+\end{figure}
+
+    \item Search of the k-d tree for the $k$ nearest neighbors of a query point:
+    
+    \textbf{Example: k-d Tree Nearest Neighbor Search}
+
+Once a k-d tree is constructed, it can be used to efficiently answer nearest neighbor queries.  
+The search proceeds in two stages: 
+(1) a \textbf{descent phase} where the query point is compared against splitting hyperplanes to reach a candidate leaf, and  
+(2) a \textbf{backtracking phase} where we revisit other branches if there is a possibility of finding a closer point.  
+
+Figure~\ref{fig:kdtreeNNsearch} shows step-by-step nearest neighbor search using a query point (marked in red).  
+
+\begin{enumerate}
+    \item \textbf{Descent phase:}  
+    The query point is compared with the root split ($x|s1$). Since it lies in the left partition, the search proceeds down the left branch. This process continues recursively, alternating between $x$ and $y$ splits, until a leaf node is reached. In this example, the descent leads to point $g$ as the first candidate.
+    
+    \item \textbf{Initial candidate:}  
+    At the leaf, the first candidate nearest neighbor is selected. The current best distance is set to the Euclidean distance from the query point to $g$.
+    
+    \item \textbf{Backtracking:}  
+    The algorithm then backtracks up the tree. At each internal node, it checks whether the hypersphere (centered at the query point with radius equal to the current best distance) intersects the splitting hyperplane.  
+    \begin{itemize}
+        \item If no intersection occurs, the opposite branch can be safely pruned.  
+        \item If intersection occurs, the opposite branch must be searched because it may contain a closer point.  
+    \end{itemize}
+    In this figure, the hypersphere intersects some splitting planes, so additional nodes are explored.
+    
+    \item \textbf{Updating the nearest neighbor:}  
+    Each time a new point is considered, the algorithm updates the current best neighbor if a closer one is found. In this example, the final nearest neighbor of the query point is $g$, shown in purple.
+\end{enumerate}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.9\linewidth]{images/11-parallel-applications/kdtree_nnsearch.png}
+    \caption{Nearest neighbor search in a 2D k-d tree. The query point (red square) first descends to a candidate leaf, then the search backtracks to explore potentially closer points in other branches. The final nearest neighbor is point $g$, highlighted in purple.}
+    \label{fig:kdtreeNNsearch}
+\end{figure}
+
+\end{enumerate}
+
+\textbf{Parallelization:}  
+There are two major strategies for parallelizing k-NN using k-d trees:
+
+\textit{Option 1: Local k-d trees.}  
+The dataset is partitioned among multiple processors, with each processor constructing its own local k-d tree. When a query is issued, it is sent to all processors, each of which performs a search on its local k-d tree. Each processor returns its set of top neighbors, and the final $k$ nearest neighbors are chosen from the combined results.  
+
+While this approach is simple, it suffers from \textit{poor work efficiency}, as redundant work is performed across processors, leading to wasted computation.  
+
+\textit{Option 2: Global k-d tree.}  
+In this approach, a single global k-d tree is constructed across all processors. At each recursive step of the tree construction, the dataset is divided into two halves, and each half is assigned to half of the processors. This recursive partitioning continues until each processor is assigned a subdomain of the data. As a result, the top levels of the tree are replicated across all processors, while each processor constructs local k-d trees only for its subdomain.  
+
+\textbf{Searching the global k-d tree:}  
+For a query point, the search is directed to the processor that owns the subdomain containing the query. This processor computes the local $k$ nearest neighbors and determines a search radius based on these neighbors. The query is then forwarded to neighboring processors whose subdomains intersect with this radius. These processors search for additional candidate points within the radius and send their results back to the originating processor, which finally selects the closest $k$ neighbors.  
+
+\begin{figure}[ht]
+    \centering
+    \includegraphics[width=0.55\linewidth]{images/11-parallel-applications/pllML.png}
+    \caption{An example of parallel k-NN in a 2D space divided among 5 processors. The query point is shown as $X$. A local k-NN search with $k=3$ is first performed in node $P_1$, which owns $X$. This returns 3 neighbors (green circle). Only $P_2$ and $P_4$ own points that fall within this radius. A second search on $P_2$ and $P_4$ refines the results, producing the global $k=3$ nearest neighbors (purple circle).}
+    \label{fig:examplKNN}
+\end{figure}
+
+A few optimizations can further improve performance. For instance, queries can be \textit{batched} so that multiple searches are executed together. Additionally, \textit{software pipelining} can be applied to overlap the stages of computation and communication.  
+
+\begin{algorithm}[H]
+\caption{Finding $k$-nearest neighbors from a local k-d tree. 
+\newline \textbf{Input:} k-d tree $T$, query $q$, number of neighbors $k$, search radius $r$ (default $r=\infty$). 
+\newline \textbf{Output:} Set $R$ of $k$ nearest neighbors within $r$.}
+\label{alg:knnl}
+\begin{algorithmic}[1]
+\Procedure{FINDKNN}{$T,q,k,r$}
+    \State $r' \gets r$; push $(\text{root},0)$ into stack $S$
+    \While{$S$ is not empty}
+        \State $(node,d) \gets$ pop from $S$
+        \If{$node$ is leaf}
+            \For{each particle $x$ in $node$}
+                \State compute distance $d[x]$ of $x$ from $q$
+                \If{$d[x] < r'$}
+                    \If{$|H| < k$}
+                        \State add $x$ into $H$
+                        \If{$|H| = k$}
+                            \State $r' \gets H.\text{max\_dist}$
+                        \EndIf
+                    \ElsIf{$d[x] <$ max distance in $H$}
+                        \State replace farthest point in $H$ by $x$
+                        \State $r' \gets d[x]$
+                    \EndIf
+                \EndIf
+            \EndFor
+        \Else
+            \If{$d < r'$}
+                \State $d' \gets q[node.dim] - node.median$
+                \State $d' \gets \sqrt{d^2 + {d'}^2}$
+                \State $C_1 \gets$ closer child of $node$ from $q$
+                \State $C_2 \gets$ other child of $node$
+                \If{$d' < r'$}
+                    \State push $(C_2, d')$ into $S$
+                \EndIf
+                \State push $(C_1, d)$ into $S$
+            \EndIf
+        \EndIf
+    \EndWhile
+    \State $R \gets H$
+\EndProcedure
+\end{algorithmic}
+\end{algorithm}
+
+For further details, refer to~\cite{patwary2016panda}.

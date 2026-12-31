@@ -1,0 +1,473 @@
+\chapter{Parallel Architectures}
+
+\section{Motivation}
+
+Moore's Law states:
+
+\begin{equation}
+    \text{The number of transistors in a dense integrated circuit doubles approximately every two years.}
+\end{equation}
+
+This law has held true for the past 50 years. As a result, the number of cores in a processor has steadily increased.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.8\textwidth]{images/02-parallel-architectures/moore.png}
+    \caption{Moore's Law Graph}
+\end{figure} 
+
+However, we are now reaching a point where computing power is starting to saturate. Power consumption is rising, and heat dissipation is becoming a major challenge. This makes Moore's Law unsustainable in the long run.
+
+One solution to this problem is \textbf{parallel computing}.
+
+\vspace{0.3cm}
+
+\textbf{Parallel computing} is the use of multiple processors or cores to perform computations simultaneously. The idea is simple: large problems can often be broken down into smaller parts, and these parts can be solved in parallel.
+
+This leads to a huge reduction in execution time—from days or months to hours or even seconds. 
+
+Some common examples where parallel computing is used are:
+\begin{itemize}
+    \item Climate modelling
+    \item Bioinformatics
+    \item Computational fluid dynamics (CFD)
+\end{itemize}
+
+Parallel computing is also essential when dealing with large-scale data. For example, companies like Google and Facebook process billions of requests per day using parallel systems.
+
+\vspace{0.3cm}
+
+But not all problems can be parallelized. It’s not always possible to divide a problem into smaller, independent parts. Still, for many real-world problems like weather simulations or molecular dynamics, parallelism comes naturally.
+
+\vspace{0.3cm}
+
+Another important point is related to \textbf{computer architecture trends}. CPU speeds have mostly saturated in recent years. The performance bottleneck is now caused by slow memory bandwidth and latency.
+
+Parallelism helps here too. It allows us to overlap computation with data transfer, which improves overall performance.
+
+
+
+
+
+\section{Classification of Architectures — Flynn's Taxonomy}
+\label{sec:flynn-taxonomy}
+
+Flynn's Taxonomy is a way to classify computer architectures based on the number of instruction streams and data streams they can handle. It divides systems into four categories:
+
+\begin{itemize}
+    \item \textbf{SISD} – Single Instruction, Single Data (used in traditional serial computers)
+    \item \textbf{SIMD} – Single Instruction, Multiple Data
+    \item \textbf{MISD} – Multiple Instruction, Single Data
+    \item \textbf{MIMD} – Multiple Instruction, Multiple Data
+\end{itemize}
+
+Each category represents a different model of parallelism.
+
+\subsection{SIMD — Single Instruction, Multiple Data}
+\label{subsec:simd}
+
+SIMD stands for \textbf{Single Instruction, Multiple Data}. In this model, the same instruction is executed on multiple data elements at the same time. It is highly efficient for problems that apply the same operation across large datasets.
+
+SIMD is implemented using:
+
+\begin{itemize}
+    \item \textbf{Vector Processors} – These execute a single instruction on a vector of data elements in parallel.
+    \item \textbf{Processor Arrays} – These consist of multiple processing elements working together on different data elements, all controlled by the same instruction.
+\end{itemize}
+
+Some common examples of SIMD-based systems and technologies include:
+\begin{itemize}
+    \item Connection Machine CM-2
+    \item Cray-90
+    \item Intel Xeon Phi
+    \item Modern CPUs with vector instruction sets (e.g., Intel AVX-512, which operates on 512-bit vectors)
+\end{itemize}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.8\textwidth]{images/02-parallel-architectures/simd.png}
+    \caption{SIMD Architecture}
+    \label{fig:simd}
+\end{figure}
+
+You can read more Introduction, Classification of Architectures - Flynn's Taxonomy, and Classification based on Memory, SIMD and other parallel computing concepts in this excellent tutorial:  
+\href{http://www.llnl.gov/computing/tutorials/parallel_comp/}{Parallel Computing Tutorial by LLNL}~\cite{llnl-parallel}.
+
+\bigskip
+
+Consider Figure~\ref{fig:simd}. Suppose we are given two vectors, \texttt{A} and \texttt{B}, each of size $n$. The goal is to perform element-wise multiplication of these vectors and store the result in a third vector \texttt{C}.
+
+Assume we have $n$ processors, labeled $P_1, P_2, \dots, P_n$. In an SIMD architecture, each processor is assigned one element from each vector. That is:
+
+\begin{itemize}
+    \item Processor $P_1$ will work on the first elements: $A(1)$ and $B(1)$.
+    \item Processor $P_2$ will work on the second elements: $A(2)$ and $B(2)$.
+    \item And so on, until processor $P_n$ works on $A(n)$ and $B(n)$.
+\end{itemize}
+
+All processors execute the same instruction in lock-step, but on different pieces of data. The execution proceeds as follows:
+
+\begin{enumerate}
+    \item All processors simultaneously load their assigned element from vector \texttt{A}. So, $P_1$ loads $A(1)$, $P_2$ loads $A(2)$, ..., $P_n$ loads $A(n)$.
+    
+    \item Next, all processors load their respective elements from vector \texttt{B} in parallel. So, $P_1$ loads $B(1)$, $P_2$ loads $B(2)$, ..., $P_n$ loads $B(n)$.
+    
+    \item Now, each processor performs multiplication of the two elements it holds. So, $P_1$ computes $A(1) \times B(1)$, $P_2$ computes $A(2) \times B(2)$, ..., $P_n$ computes $A(n) \times B(n)$.
+    
+    \item Finally, all processors store the result into the corresponding location in the result vector \texttt{C}. That is, $P_1$ stores the result in $C(1)$, $P_2$ in $C(2)$, ..., $P_n$ in $C(n)$.
+\end{enumerate}
+
+Thus, the entire element-wise multiplication is performed in parallel. This is a typical example of how SIMD architecture operates—using the same instruction applied across multiple data elements simultaneously.
+
+\subsection{MISD – Multiple Instruction Single Data}
+
+The MISD (Multiple Instruction, Single Data) model is quite rare in practice and is primarily used in highly specialized systems. In this architecture, \textbf{multiple processors execute different instructions on the same data stream}.
+
+Such systems are mostly found in:
+\begin{itemize}
+    \item \textbf{Fault-tolerant systems}: where redundancy is crucial for reliability.
+    \item \textbf{Redundant systems}: multiple processing units compute the same result in different ways to detect errors.
+    \item \textbf{N-modular redundancy}: a technique where $N$ identical modules process the same data and their outputs are compared using a majority voting system.
+    \item \textbf{Cryptographic systems}: where the same data is subjected to different algorithms to test for vulnerabilities or perform parallel brute-force attempts.
+\end{itemize}
+
+While theoretically important, MISD is not widely used in general-purpose computing due to its limited applicability.
+
+\bigskip
+
+\subsection{MIMD – Multiple Instruction Multiple Data}
+
+MIMD (Multiple Instruction, Multiple Data) is the most general and widely used parallel architecture today. In this model, \textbf{each processor executes a different instruction on a different data element at the same time}.
+
+\medskip
+
+Some real-world examples include:
+\begin{itemize}
+    \item \textbf{IBM SP systems}
+    \item \textbf{High-performance supercomputers}
+    \item \textbf{Clusters and distributed computing environments}
+    \item \textbf{Computational grids}
+\end{itemize}
+
+\medskip
+
+At a given time step, different processors in an MIMD system can:
+\begin{itemize}
+    \item Fetch different instructions from memory,
+    \item Operate on different data,
+    \item And execute independently from one another.
+\end{itemize}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.8\textwidth]{images/02-parallel-architectures/mimd.png}
+    \caption{MIMD Architecture}
+    \label{fig:mimd}
+\end{figure}
+
+As shown in Figure~\ref{fig:mimd}, each processor $P_1, P_2, \dots, P_n$ operates independently. For example:
+\begin{itemize}
+    \item $P_1$ might be performing element-wise multiplication,
+    \item $P_2$ could be executing a sorting routine on a different dataset,
+    \item $P_3$ might be running a simulation or numerical computation,
+    \item and so on.
+\end{itemize}
+
+This flexibility makes MIMD architectures highly suitable for a wide range of problems, such as:
+\begin{itemize}
+    \item Complex scientific simulations
+    \item Multitasking operating systems
+    \item Distributed databases
+    \item Task-parallel and data-parallel programs
+\end{itemize}
+
+\textbf{Key Idea:} MIMD allows maximum flexibility — each processor can follow its own execution thread and process different datasets independently. This makes it the dominant model in modern parallel and distributed computing systems.
+
+
+\section{Classification Based on Memory}
+
+Parallel computing systems can also be classified based on the type of memory architecture they use. The two broad types are:
+
+\begin{itemize}
+    \item Shared Memory
+    \item Distributed Memory
+\end{itemize}
+
+\subsection{Shared Memory}
+
+In a \textbf{shared memory} architecture, all processors have access to a common global memory. This means that each processor can directly read from and write to the same physical memory. Such systems require special hardware support for memory management, which we will discuss later.
+
+One of the main advantages of shared memory systems is that they are \textbf{easier to program}. Since all processors work in a single address space, communication between them can be done through regular reads and writes to shared variables.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.8\textwidth]{images/02-parallel-architectures/shared_memory.png}
+    \caption{Shared Memory Architecture}
+    \label{fig:shared_memory}
+\end{figure}
+
+As shown in Figure~\ref{fig:shared_memory}, all $n$ processors (P1, P2, ..., Pn) share the same physical memory. For example, consider the memory address \texttt{0x7FFF5FBFFD98}. If processor P1 writes to this address, then processor P2 reading from the same address will see the same data. That is, \texttt{0x7FFF5FBFFD98} refers to the \textit{same physical location} for all processors.
+
+This concept is known as a \textbf{shared physical address space}. This idea will become clearer when we contrast it with distributed memory systems later.
+
+While shared memory simplifies communication, it introduces several challenges:
+\begin{itemize}
+    \item \textbf{Race conditions:} When multiple processors access and modify the same memory location without proper synchronization.
+    \item \textbf{Cache coherence:} Each processor might keep a local cache of memory. Keeping all caches in sync is non-trivial.
+    \item \textbf{Memory contention:} Multiple processors trying to access memory at the same time can cause performance bottlenecks.
+\end{itemize}
+
+We will explain in detail how these issues are managed using cache coherence protocols (like MESI), memory consistency models, and other architectural techniques.
+
+In shared memory systems, communication is \textbf{implicit} — processors communicate by reading from and writing to shared memory locations. There is no need for explicit message passing.
+
+\textbf{In short:} All processors access the same memory. This makes programming easy but introduces problems like synchronization and cache consistency.
+
+There are two types of shared memory architectures:
+\begin{itemize}
+    \item \textbf{Uniform Memory Access (UMA)} – All processors have equal access time to all memory locations.
+    \item \textbf{Non-Uniform Memory Access (NUMA)} – Access time depends on how far the memory is from the processor.
+\end{itemize}
+
+In general, the time taken by a processor to access a memory location depends on the distance between that processor and the memory module.
+
+\subsubsection{Uniform Memory Access (UMA)}
+
+In UMA systems, all processors take the same amount of time to access any memory location. These systems are easy to program because memory behavior is predictable.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.5\textwidth]{images/02-parallel-architectures/uma.png}
+    \caption{Uniform Memory Access Architecture}
+    \label{fig:uma}
+\end{figure}
+
+As shown in Figure~\ref{fig:uma}, all processors are equally distant from the memory. So, whether P1 accesses memory location $M_1$ or P2 accesses memory location $M_2$, the time taken is the same. All memory locations appear equally accessible to all processors.
+
+This uniform access time simplifies data placement and synchronization.
+
+\subsubsection{Non-Uniform Memory Access (NUMA)}
+
+In NUMA systems, memory is physically divided and parts of it are closer to some processors than others. So, access time varies depending on which processor is accessing which memory block.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.5\textwidth]{images/02-parallel-architectures/numa.png}
+    \caption{Non-Uniform Memory Access Architecture}
+    \label{fig:numa}
+\end{figure}
+
+As shown in Figure~\ref{fig:numa}, each processor has a portion of memory that is physically closer to it. Accessing this ``local" memory is faster than accessing ``remote" memory, which belongs to another processor.
+
+This variation in access time adds complexity. Programmers must be aware of data locality to get good performance. Data structures should ideally be placed in memory close to the processor that uses them the most.
+
+\subsection{Distributed Memory Architecture}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.5\textwidth]{images/02-parallel-architectures/distributed_memory.png}
+    \caption{Distributed Memory Architecture}
+    \label{fig:distributed_memory}
+\end{figure}
+
+As shown in Figure~\ref{fig:distributed_memory}, each processor has its own private memory. Unlike shared memory systems, there is no common physical address space. If two processors access the same virtual address, say \texttt{0x7FFF5FBFFD98}, they may get completely different data — because this address refers to distinct physical memory regions in each processor's local memory.
+
+In distributed memory systems, the only way processors can share data is through \textbf{explicit communication}, typically implemented via \textit{message passing}. This means that a processor must send data to another processor using communication primitives like \texttt{send} and \texttt{receive}.
+
+Such architectures are generally used in systems with a very large number of cores — such as in high-performance computing clusters or supercomputers — where scaling shared memory becomes impractical.
+
+While distributed memory systems are powerful and scalable, they are also harder to program. Programmers must explicitly manage communication and data distribution among processors.
+
+\textbf{In short:} Distributed memory systems do not share a global address space. Communication between processors happens via message passing, which provides scalability but adds programming complexity.
+
+
+\subsection{Shared Memory Architectures: Cache Coherence}
+
+Refer to Figure~\ref{fig:shared_memory}. In a shared memory system, all processors are connected to the main memory through an interconnect. However, even though the memory is shared, each processor typically has its own private cache for faster access to frequently used data.
+
+Now consider a variable \texttt{X} stored in the main memory with an initial value of 5. Suppose:
+
+\begin{itemize}
+    \item Processor \texttt{P1} accesses \texttt{X}. Since it is not in \texttt{P1}'s cache, a \textbf{cache miss} occurs, and the value 5 is fetched from main memory and stored in \texttt{P1}'s cache.
+    \item Processor \texttt{P2} also accesses \texttt{X}. It too experiences a \textbf{cache miss}, and the value 5 is fetched into \texttt{P2}'s cache.
+    \item Now, suppose \texttt{P1} updates \texttt{X} to 10. Since \texttt{X} is already in \texttt{P1}'s cache, this results in a \textbf{cache hit}, and the value is updated only in \texttt{P1}'s local cache.
+    \item If \texttt{P2} now accesses \texttt{X}, it experiences a \textbf{cache hit} as well — but retrieves the stale value 5 from its local cache.
+\end{itemize}
+
+This leads to a serious issue: the value of \texttt{X} is no longer consistent across different processor caches. This inconsistency is known as the \textbf{Cache Coherence Problem}. It violates the fundamental assumption of a shared memory system — that all processors see a consistent view of memory.
+
+Maintaining cache coherence is critical in such systems and is typically handled via hardware-based coherence protocols like:
+\begin{itemize}
+    \item \textbf{MESI (Modified, Exclusive, Shared, Invalid)}
+    \item \textbf{MOESI (Modified, Owned, Exclusive, Shared, Invalid)}
+    \item \textbf{MSI (Modified, Shared, Invalid)}
+\end{itemize}
+
+These protocols ensure that any update to a memory location by one processor is eventually visible to all other processors, preserving consistency.
+
+\subsubsection*{Cache Coherence Protocols}
+
+There are two primary strategies to solve the cache coherence problem in shared memory architectures:
+
+\begin{itemize}
+    \item \textbf{Write Update Protocol:}  
+    In this approach, whenever a processor writes to a variable, it propagates the updated value to all other processors' caches and also updates the value in the global memory.  
+    \begin{itemize}
+        \item The \textbf{write operation} is slower because it requires broadcasting the updated value to all caches.
+        \item The \textbf{read operation} is faster since the updated data is already available in the local cache of each processor.
+    \end{itemize}
+
+    \item \textbf{Write Invalidate Protocol:}  
+    Here, when a processor updates a variable, it sends an \emph{invalidate signal} to all other processors to mark their cached copy of that variable as invalid.  
+    \begin{itemize}
+        \item The \textbf{write operation} is faster since it only involves sending an invalidation signal rather than the full data.
+        \item The \textbf{read operation} becomes slower if the processor attempts to access the invalidated data, resulting in a cache miss and fetching from main memory.
+    \end{itemize}
+\end{itemize}
+
+\begin{tcolorbox}[colback=gray!10!white, colframe=black, title=Note]
+In the write update protocol, even if another processor is not going to use the updated data, its cache is still updated — leading to unnecessary data transfers and increased bus traffic.
+
+In contrast, the write invalidate protocol only sends an invalidation signal, and the data is fetched from memory \emph{only if needed}. This reduces unnecessary communication.
+
+\textbf{Hence, most modern systems prefer the write invalidate protocol} due to its efficiency in reducing coherence traffic. However, note that the exact implementation details of these protocols may vary depending on the architecture.
+\end{tcolorbox}
+
+
+\subsubsection{State Transition Diagram}
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.8\textwidth]{images/02-parallel-architectures/state_dia.png}
+    \caption{State Transition Diagram for Invalidate Protocol}
+    \label{fig:state_transition}
+\end{figure}
+
+A cache line in a multiprocessor system using an \textit{invalidate-based} coherence protocol can exist in one of the following three states:
+
+\begin{itemize}
+    \item \textbf{Shared (S):} The cache line is valid and may be present in multiple processors’ caches. No processor has modified it.
+    \item \textbf{Dirty (D):} The cache line has been modified by the processor and is not present in any other processor’s cache. It is the only valid copy.
+    \item \textbf{Invalid (I):} The cache line is no longer valid — usually because another processor has modified the data and sent an invalidation signal.
+\end{itemize}
+
+In Figure~\ref{fig:state_transition}, the state transition diagram for the invalidate protocol is illustrated. The transitions are triggered by processor-initiated memory operations and by actions from the coherence protocol.
+
+\begin{itemize}
+    \item \textbf{Solid arrows} denote state transitions caused by \textit{local processor operations} (e.g., read, write).
+    \item \textbf{Dashed arrows} denote state transitions triggered by \textit{coherence protocol events} (e.g., receiving an invalidation or update message).
+\end{itemize}
+
+This diagram helps visualize how a cache line changes state depending on processor actions and coherence enforcement.
+
+Now consider Figure~\ref{fig:state_transition}. Suppose the cache line is in the \textbf{Shared (S)} state, i.e., the data is shared by at least two caches (in different processors).  
+If it is \textit{read} by either of the processors, it will remain in the Shared state~(S), as indicated by the solid black self-loop.
+
+If it is \textit{written} by one of the processors, it will transition from the Shared (S) state to the \textbf{Dirty (D)} state for the writing processor, as shown by the \textcolor{red}{solid red} arrow from S to D.  
+Due to the cache coherence protocol, the corresponding cache line in the other processor transitions from Shared (S) to \textbf{Invalid (I)}, as indicated by the \textcolor{red}{dashed red} arrow from S to I.
+
+If the cache line is in the \textbf{Dirty (D)} state, i.e., the data has already been modified by a processor, and it is either read or written again by the \textit{same} processor, the state remains Dirty~(D).  
+This is depicted by the solid black self-loop from D to D.
+
+If the cache line is in the \textbf{Invalid (I)} state, i.e., the data has been modified by another processor, and it is \textit{read}, a cache miss occurs. The data is then fetched from main memory, and the cache line transitions to the Shared (S) state.  
+This transition is shown by the \textcolor{blue}{solid blue} arrow from I to S in Figure~\ref{fig:state_transition}.  
+As a result of this read, the cache coherence protocol updates the state in the other processor from Dirty (D) to Shared (S), represented by the \textcolor{blue}{dashed blue} arrow from D to S.
+
+If the cache line is in the \textbf{Invalid (I)} state and a \textit{write} occurs, the cache line transitions to the Dirty (D) state, as shown by the \textcolor{yellow}{solid yellow} arrow from I to D.  
+To maintain coherence, the writing processor sends an \textit{invalidate} signal to all other processors. Consequently, any cache line in the Dirty (D) state in another processor transitions to Invalid (I), as indicated by the \textcolor{yellow}{dashed yellow} arrow from D to I.
+
+\subsection{Implementation of Cache Coherence Protocols}
+\subsubsection{Snooping Protocol}
+
+The snooping protocol is commonly used in bus-based architectures, where only one memory operation can occur at any given time. In this setup, all memory operations are broadcast over a shared bus and are \textit{snooped} by other processors.
+
+Each processor is equipped with a specialized cache controller that continuously monitors (or snoops on) the bus for memory transactions initiated by other processors. When a write operation occurs in the cache of any processor, it is broadcast publicly on the bus. This broadcast allows all other cache controllers—listening on the bus—to detect the update and invalidate the corresponding cache lines if they hold stale copies of that data.
+
+While the snooping protocol ensures correctness and consistency, it suffers from several limitations:
+\begin{itemize}
+    \item Only one memory operation can be executed at a time, leading to serialization of memory accesses and limited parallelism.
+    \item All processors must constantly snoop on the bus, which increases bus traffic and energy consumption.
+    \item Specialized hardware (cache controllers) is needed for each processor, increasing architectural complexity and cost.
+    \item The protocol is not scalable—performance degrades significantly as the number of processors increases due to bus contention.
+\end{itemize}
+
+Due to these drawbacks, particularly the limited scalability, more advanced systems often employ \textbf{directory-based protocols}, which eliminate the need for broadcast communication and offer better performance in large-scale multiprocessor systems.
+
+\subsubsection{Directory-Based Protocol}
+
+The directory-based protocol is typically used in network-based architectures and is well-suited for large-scale systems due to its scalability and efficiency.
+
+Unlike the snooping protocol, where all processors—even those not involved with the relevant data—continuously listen on the bus, the directory-based approach reduces unnecessary overhead by targeting only the relevant processors. This is achieved by maintaining a \textit{directory} for each cache line, which records which processors currently possess copies of that line.
+
+Instead of broadcasting every memory operation to all processors, coherence messages (such as invalidations) are sent only to those processors that actually hold the data. A centralized directory is used to track the cache coherence states and ownership information.
+
+\paragraph{Directory Representation}
+
+Assume a system with $M$ cache lines and $P$ processors. The directory can be represented as a matrix of size $M \times P$, where each row corresponds to a cache line and each column corresponds to a processor. Each entry in this matrix is a presence bit:
+
+\begin{itemize}
+    \item A presence bit of \texttt{1} at position $(i, j)$ indicates that processor $j$ has a copy of cache line $i$.
+    \item A presence bit of \texttt{0} indicates that the processor does not hold that cache line.
+\end{itemize}
+
+In addition to presence bits, the directory also maintains information about the \textbf{current owner} of each cache line—i.e., the processor that has the most updated copy and is responsible for responding to memory requests.
+
+\paragraph{Full Bit Vector Scheme}
+
+This is known as the \textit{Full Bit Vector Scheme}, where the number of presence bits is $\mathcal{O}(M \times P)$. While simple and direct, this approach can become infeasible for large values of $M$ and $P$ because:
+
+\begin{itemize}
+    \item A large number of presence bits consume significant memory just for directory management.
+    \item Less memory is left for storing actual data.
+    \item Directory accesses may become a bottleneck, causing frequent memory swaps and reducing the benefits of parallelism.
+\end{itemize}
+
+\paragraph{Sparse Bit Vector Scheme}
+
+To address these limitations, a more memory-efficient approach—called the \textit{Sparse Bit Vector Scheme}—is used. Here, the number of presence bits is reduced to $\mathcal{O}(M + P)$ by exploiting the sparsity of access patterns. At any given time, only a small subset of cache lines is relevant to a small subset of processors:
+
+\begin{itemize}
+    \item Let $m \ll M$ be the number of cache lines of current interest.
+    \item Let $p \ll P$ be the number of processors actively interacting with those cache lines.
+\end{itemize}
+
+Since the $M \times P$ matrix is sparse, it can be stored using compact data structures such as lists or maps, dramatically reducing memory usage while still preserving coherence and correctness.
+
+\subsection{False Sharing}
+
+A cache is made up of multiple cache lines. All cache coherence protocols—such as write-invalidate or write-update—operate at the granularity of cache lines and not at the level of individual variables. 
+
+Thus, if a variable lies in one of the cache lines shared by two processors, and one of the processors updates some other variable that belongs to the same cache line, then—even though the first processor did not update the variable accessed by the second processor—the entire cache line will be invalidated. This situation is known as \textbf{false sharing}.
+
+Let us understand this with an example.
+
+Consider a modern-day cache system where cache lines are typically 64 bytes in size. Now suppose we are storing data of type \texttt{double}, which takes 16 bytes per variable. This means we can store four \texttt{double} variables per cache line.
+
+Now consider two processors, P1 and P2. Assume that a cache line is shared between them. Suppose processor P1 updates the first variable of this cache line. Meanwhile, processor P2 only requires access to the second variable and never touches the first one.
+
+However, since cache coherence protocols work at the level of cache lines and not at the level of individual variables, any update to the cache line by P1 causes the entire cache line to be invalidated in the cache of P2—even though P2 only needs access to a different variable within the same cache line.
+
+This results in:
+\begin{itemize}
+    \item Unnecessary cache invalidations,
+    \item Increased cache misses, and
+    \item Degraded system performance.
+\end{itemize}
+
+Thus, although P1 and P2 are not truly sharing the same variable, the coherence mechanism treats the situation as if they are, leading to inefficiencies. This phenomenon is what we refer to as \textit{false sharing}.
+
+For example, consider a Fortran program in which each process or thread accesses a row of a matrix. In Fortran, matrices are stored in a column-major order, meaning elements in a column are stored contiguously in memory. This storage layout can introduce \textbf{false sharing} when multiple threads access different rows of the same column.
+
+Suppose processor P1 accesses the first element of row 1 (i.e., the first column), and processor P2 accesses the first element of row 2 (which also lies in the first column). Due to column-major storage, both elements reside in adjacent memory locations and potentially within the same cache line. Thus, even though P1 and P2 are accessing distinct rows, they access memory locations that fall within the same cache line. When processor P1 updates its value, the cache coherence protocol will invalidate the entire cache line in P2's cache, even though P2 does not use P1's data. This causes false sharing, resulting in unnecessary cache invalidations and degraded performance.
+
+\textbf{Solution: Padding}
+To solve this issue, one can reorganize the code such that each processor accesses an entire set of rows rather than individual elements, and ensure that no two processors write to the same cache line. However, even this approach may result in overlapping cache lines when the matrix dimensions are not divisible by the number of processors.
+
+In such cases, we employ a technique called \textbf{padding}, which involves adding dummy elements (i.e., extra columns or rows) to the matrix to align data to cache line boundaries. Padding ensures that each processor's working data fits neatly into distinct cache lines, thereby avoiding false sharing.
+
+\medskip
+\textbf{Example:} If a cache line is 64 bytes wide and each \texttt{REAL*8} (double precision) value occupies 8 bytes, then each cache line holds 8 elements. By adding dummy columns or spacing rows apart with padding, we can ensure each thread works on separate cache lines.
+
+
+
+
+To summarize: false sharing occurs when multiple processors access different variables that happen to reside in the same cache line. Any write to a variable by one processor causes the entire line to be invalidated in others' caches, even if those processors were using different parts of the data. This leads to unnecessary triggering of cache coherence protocols and performance penalties.

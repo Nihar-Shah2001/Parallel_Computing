@@ -3,39 +3,69 @@
 This repository contains my comprehensive **Parallel Computing Notes** written in LaTeX as part of my coursework for Introduction to Scalable Systems and Parallel Programming at Indian Institute of Science (IISc), Bangalore.  
 It serves as both a study reference and a practical resource for students, researchers, and professionals especially from non-CS background working in **High Performance Computing (HPC)**, **MPI**, **OpenMP**, **CUDA**, and related parallel programming paradigms.
 
+**Read the notes:** [`notes.pdf`](notes.pdf)
+
 ---
 
 ## Contents
 
-The notes include detailed explanations, pseudocode, and algorithms for:
+### Part I: Foundations
+| # | Chapter | Topics |
+|---|---------|--------|
+| 1 | [Computer Architecture](chapters/01-computer-architecture.tex) | Data representation, computer organization, caches (direct-mapped, associative), cache-aware programming, vector operations |
+| 2 | [Parallel Architectures](chapters/02-parallel-architectures.tex) | Flynn's taxonomy, shared vs. distributed memory, UMA/NUMA, cache coherence, false sharing |
+| 3 | [Interconnection Networks](chapters/03-interconnection-networks.tex) | Bus, crossbar, multistage, mesh, hypercube and tree networks; diameter, connectivity, bisection width, cost |
+| 4 | [Parallel Programming Principles](chapters/04-parallel-programming-principles.tex) | Speedup, efficiency, Amdahl's law, decomposition, orchestration, mapping |
 
-- **Computer Architecture**
-  - Cache composition & programming
-  - Vector operations
-- **Parallel Architectures & Models**
-  - PRAM Model (EREW, CREW, CRCW)
-  - Memory models in parallel computing
-  - Parallelization principles
-- **OpenMP**
-  - Model
-  - Constructs
-  - Directives
-  - Library Routines
-- **MPI**
-  - Communication Primitives
-  - Point-to-point and collective communications
-  - Buffering and safety
-  - Communication Modes
-- **GPU Computing**
-  - CUDA concepts and kernel design
-  - Parallel Scan using CUDA
-- **Parallel Algorithms**
-  - Parallel Sorting (e.g., Parallel Quicksort)
-  - Graph Algorithms: BFS (Distributed & GPU versions)
-  - Prefix Sum (Scan) algorithms
-  - Reduction operations
-  - Pseudocode using the `algorithm` and `listings` environments
-  - CUDA C++ kernel samples
+### Part II: Parallel Programming Models
+| # | Chapter | Topics |
+|---|---------|--------|
+| 5 | [OpenMP](chapters/05-openmp.tex) | Fork-join, parallel and work-sharing constructs, synchronization, data scoping, library routines, locks |
+| 6 | [MPI](chapters/06-mpi.tex) | Point-to-point, blocking/non-blocking, communication modes, collectives and their implementations, communicators, process topologies |
+| 7 | [MPI-2](chapters/07-mpi-2.tex) | Parallel I/O, derived datatypes, I/O optimization, one-sided communication, extended collectives |
+| 8 | [GPUs and CUDA](chapters/08-gpu-cuda.tex) | GPU architecture, memory spaces, kernels, warps, matrix multiplication, reduction, scan, optimization, occupancy |
+
+### Part III: Parallel Algorithms and Applications
+| # | Chapter | Topics |
+|---|---------|--------|
+| 9  | [PRAM Model](chapters/09-pram-model.tex) | EREW/CREW/CRCW, reduction, prefix sum, merging, enumeration sort |
+| 10 | [Parallel Algorithms](chapters/10-parallel-algorithms/) | Sorting (quicksort, bitonic, sample sort), graph algorithms, FFT, dense and sparse linear algebra |
+| 11 | [Parallel Applications](chapters/11-parallel-applications/) | Machine learning, deep learning, molecular dynamics, adaptive meshes, N-body simulations, scheduling, bioinformatics, Game of Life |
+
+---
+
+## Repository layout
+
+```
+notes.tex              Main file: document setup and the list of chapters
+notes.pdf              Compiled notes
+references.bib         Bibliography
+preamble/
+  packages.tex         \usepackage lines (order matters)
+  style.tex            Page style, headers, hyperlinks, chapter/TOC format
+  environments.tex     Code listings, example/intuition/note boxes, pseudocode
+chapters/
+  01-...tex - 09-...tex          One file per chapter
+  10-parallel-algorithms/        One file per topic, tied together by chapter.tex
+  11-parallel-applications/      One file per topic, tied together by chapter.tex
+images/
+  01-computer-architecture/ ...  Figures, one folder per chapter
+  unused/                        Figures not referenced in the notes yet
+```
+
+To add a topic to chapter 10 or 11, create a new file in that folder and `\input` it from the folder's `chapter.tex`. To add a chapter, create `chapters/NN-name.tex` and `\input` it from `notes.tex`. Put its figures in `images/NN-name/`.
+
+## Building
+
+You need a TeX distribution with `latexmk` (TeX Live or MacTeX).
+
+```sh
+make          # builds build/notes.pdf and copies it to notes.pdf
+make watch    # rebuilds on every save
+make clean    # removes the build/ folder
+```
+
+Running `latexmk` alone also works: `.latexmkrc` sends all build output to `build/`, which git ignores.
 
 ## License
 This work is licensed under the [Creative Commons Attribution-NonCommercial 4.0 International License](https://creativecommons.org/licenses/by-nc/4.0/).
@@ -47,5 +77,3 @@ You are free to:
 Under the following terms:
 - Attribution — You must give appropriate credit, provide a link to the license, and indicate if changes were made.
 - NonCommercial — You may not use the material for commercial purposes.
-
-

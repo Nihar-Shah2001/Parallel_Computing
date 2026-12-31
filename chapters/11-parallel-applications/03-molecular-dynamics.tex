@@ -1,0 +1,174 @@
+\section{Molecular Dynamics}
+Applications of molecular dynamics (MD) are found in many areas, including biological systems (e.g., drug discovery), metallurgy (e.g., interaction of metals with liquids), and material science.  
+
+The system consists of a domain containing many particles (molecules). Each molecule $i$ experiences a force $f_{ij}$ due to another molecule $j$. Forces are of two kinds:  
+\begin{itemize}
+    \item \textbf{Non-bonded forces:} Computations of pairwise interactions between molecules not connected by bonds.
+    \item \textbf{Bonded forces:} Computations of interactions between molecules connected by chemical bonds. These connectivities are fixed, hence these forces depend on the molecular topology.
+\end{itemize}
+
+The total force on each particle is
+\[
+F_i = \sum_j f_{ij},
+\]
+which updates its new position and velocity. Particles separated by a distance greater than cutoff radius $r$ do not influence each other. Thus, non-bonded forces are computed only between atoms within this cutoff distance. Given initial velocities and positions of particles, their motion is tracked over discrete time steps.
+
+There are three main approaches:
+
+\begin{itemize}
+    \item \textbf{Atom decomposition:}  
+    Each processor is assigned $N/P$ atoms and updates their positions and velocities, independent of their spatial location.  
+    The computational work can be represented by an $N\times N$ force matrix $F$, where $F_{i,j}$ is the non-bonded force on atom $i$ due to atom $j$.  
+    The vectors $x$ and $f$ represent positions and total forces on each atom. For parallelization, $F, x,$ and $f$ are distributed in a 1-D block distribution across processors, i.e., each processor computes $N/P$ consecutive rows.  
+
+    Each processor requires positions of atoms owned by other processors, so every processor stores a copy of all $N$ atom positions. Hence, this is also called the \textit{replicated data algorithm (RD algorithm)}.  
+
+    At each time step:
+    \begin{enumerate}
+        \item Each processor computes forces on its atoms.
+        \item Positions are updated.
+        \item Processors communicate their updated positions to all other processors.
+    \end{enumerate}
+    The main disadvantage is the all-to-all communication of $x$ and the memory overhead due to replication.
+
+    \item \textbf{Space decomposition:}  
+    Similar to Jacobi parallelization. The domain is decomposed into cells of size $r \times r$ as shown in figure~\ref{fig:spacedecomp}. Particles in one cell interact with particles in the same cell and in the $8$ neighboring cells.  
+    This reduces the complexity from $O(n^2)$ to $O(n)$.  
+    \begin{figure}[ht]
+        \centering
+        \includegraphics[width=0.5\linewidth]{images/11-parallel-applications/spacedecomp.png}
+        \caption{Space Decomposition}
+        \label{fig:spacedecomp}
+    \end{figure}
+    A suitable data structure is:
+    \begin{lstlisting}[style=cppstyle]
+An array of all particles; each element holds <position, velocity>
+A 2D array of linked lists, one for each cell.
+Each list element contains a pointer to a particle.
+
+struct particle {
+    double position[2];
+    double velocity[2];
+} particles[MAX_Particles];
+
+struct list {
+    particle* part;
+    struct list* next;
+} *List[MAX_CellsX][MAX_CellsY];
+    \end{lstlisting}
+
+    The sequential logic:
+    \begin{lstlisting}[style=cppstyle]
+Initialize Particles and Lists;
+for each time step {
+    for each particle i {
+        let cell(k,l) hold i;
+        F[i] = 0;
+        for each particle j in cell(k,l) and 8 neighbors {
+            if distance(i,j) <= r
+                F[i] += f[i,j];
+        }
+        update position, velocity of particle[i];
+        if moved to new cell (m,n)
+            update Lists[k,l] and Lists[m,n];
+    }
+}
+    \end{lstlisting}
+
+    For parallelization, processors are arranged in a 2D grid (similar to Laplace). Each processor holds a set of cells as shown in figure~\ref{fig:spacedecomp1}. 
+\begin{figure}[ht]
+        \centering
+        \includegraphics[width=0.5\linewidth]{images/11-parallel-applications/spacedecomp1.png}
+        \caption{Space Decomposition}
+        \label{fig:spacedecomp1}
+    \end{figure}
+        Key steps:
+    \begin{enumerate}
+        \item \textbf{Communication:} Each processor exchanges particle data in its boundary cells with its $8$ neighbors as shown in figure~\ref{fig:comms1}. Communication with diagonals is required as given in figure~\ref{fig:commdiag}.
+        \begin{figure}
+            \centering
+            \includegraphics[width=0.75\linewidth]{images/11-parallel-applications/communications1.png}
+            \caption{Communication with 4 neighbors}
+            \label{fig:comms1}
+        \end{figure}
+
+        \begin{figure}
+            \centering
+            \includegraphics[width=0.75\linewidth]{images/11-parallel-applications/comms2.png}
+            \caption{Communication with Diagonal neighbors}
+            \label{fig:commdiag}
+        \end{figure}
+        \item \textbf{Update:} Each processor computes new velocities and positions.  
+        \item \textbf{Migration:} Particles may migrate to cells in other processors. Migration can involve several hops. For simplicity, assume particles only move to neighboring cells in one time step.  
+    \end{enumerate}
+
+    Example communication:
+    \begin{lstlisting}[style=cppstyle]
+Left shift
+nsend = 0;
+for (i=0; i < local_cellsX; i++) {
+    for each particle p in cell(i,1) {
+        pack position of p into sbuf;
+        nsend += 2;
+    }
+}
+
+MPI_Sendrecv(sbuf, nsend, ..., left,
+             rbuf, MAX_PARTICLES*2, ...,
+             right, &status);
+
+MPI_Getcount(status, MPI_DOUBLE, &nrecv);
+particles = nrecv/2;
+for (i=0; i < particles; i++) {
+    read (x,y) from rbuf;
+    add (x,y) to local_particles;
+    determine cell (k,l);
+    add particle to List[k][l];
+}
+    \end{lstlisting}
+
+    Update stage:  
+    \begin{lstlisting}[style=cppstyle]
+for each particle p {
+    update position, velocity;
+    determine new cell;
+    if (new cell != old cell) {
+        delete p from old list;
+        if (different processor) {
+            pack p into comm. buffer;
+            remove p from local particle array;
+        }
+    }
+}
+    \end{lstlisting}
+
+    For shifts:
+    \begin{lstlisting}[style=cppstyle]
+MPI_Sendrecv(leftbuf, nsend_left, ..., left,
+             rbuf, max_size*4, ..., right, &status);
+
+MPI_Getcount(status, MPI_DOUBLE, &nrecv);
+particles = nrecv/4;
+
+for (i=0; i < particles; i++) {
+    read (x,y,vx,vy);
+    if (particle belongs to this process) {
+        add to local array;
+        determine cell;
+        add to List[k][l];
+    } else {
+        put into buffer for next up/down shifts;
+    }
+}
+    \end{lstlisting}
+
+    A generic solution allows particles to move to any cell. This requires extensive load balancing.
+
+    \item \textbf{Force decomposition:}  
+    For computing the total force on an atom, the individual force contributions from other atoms are independent. This fine-grained parallelism is well-suited for shared-memory (OpenMP) parallelization.
+
+    \item \textbf{Hybrid decomposition:}  
+    Combines space decomposition and force decomposition. The domain is divided into cells (spatial decomposition). Parallel threads are created to compute forces between every pair of interacting cells (force decomposition).
+\end{itemize}
+
+For further readings refer~\cite{plimpton1996new} sections 2-5.

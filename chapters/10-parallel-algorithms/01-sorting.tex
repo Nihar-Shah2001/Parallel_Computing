@@ -1,0 +1,539 @@
+\section{Parallel Sorting}
+Let us first consider the problem of sorting in parallel.
+
+\subsubsection*{Problem Definition}
+
+The input is a sequence of size $N$ that is initially distributed across $P$ processors. Each processor holds a local subset of the global sequence.
+
+The objective is to sort the global sequence such that:
+\begin{itemize}
+    \item The elements in each processor $P_i$ are sorted locally.
+    \item All elements in processor $P_i$ are greater than all elements in processor $P_{i-1}$ and less than all elements in processor $P_{i+1}$, for all valid $i$.
+\end{itemize}
+
+\subsection{Parallel Quick Sort}
+
+One naive approach to parallel sorting is a parallel variant of the quicksort algorithm.
+
+\subsubsection*{Algorithm Overview}
+
+\begin{enumerate}
+    \item Initially, a single processor holds the entire dataset. It chooses a pivot element and partitions the array into two sub-arrays:
+    \begin{itemize}
+        \item Elements less than the pivot.
+        \item Elements greater than the pivot.
+    \end{itemize}
+    
+    \item These two sub-arrays are then passed to two processors (including the original one), and each processor recursively performs local quicksort on its assigned sub-array.
+
+    \item This process continues, doubling the number of sub-arrays (and processors involved) at each level, until we reach $P$ sub-arrays—one per processor.
+\end{enumerate}
+
+\subsubsection*{Disadvantages}
+
+\begin{enumerate}
+    \item \textbf{Inefficient Utilization of Processors:} 
+    \begin{itemize}
+        \item In the early stages—where the most computation is performed—only a few processors are active. For example, only one processor is used for the full array in the first step, two in the second, and so on. Along with this, the division of elements because of choosing a random pivot may lead to load imbalance on the processors with some processors receiving significantly lesser elements than the other processor.
+        \item Consequently, most processors remain idle during the compute-heavy phases, resulting in poor load balancing and underutilization of parallel hardware.
+    \end{itemize}
+
+    \item \textbf{Single Processor Memory Bottleneck:}
+    \begin{itemize}
+        \item The algorithm requires one processor to initially hold the entire dataset, which may not be feasible for large problem sizes.
+        \item This violates the definition of a distributed input, and limits the scalability of the algorithm on distributed-memory systems.
+    \end{itemize}
+\end{enumerate}
+
+\subsubsection*{Parallel Quicksort with Full Processor Utilization}
+
+This algorithm improves over the naive parallel quicksort by involving \textbf{all processors at every iteration}. It avoids the underutilization of processors seen earlier.
+
+We assume the input array is \textbf{evenly divided} across all $P$ processors, each holding $N/P$ elements.
+
+\subsubsection*{Overview of the Algorithm}
+
+\begin{enumerate}
+    \item Processor $P_0$ selects a pivot element and \textbf{broadcasts} it to all other processors.
+    
+    \item Each processor $P_i$ partitions its local array into:
+    \begin{itemize}
+        \item $L_i$: Elements \textbf{less than} the pivot.
+        \item $G_i$: Elements \textbf{greater than or equal to} the pivot.
+    \end{itemize}
+    
+    \item Let $L = \sum_i |L_i|$ and $G = \sum_i |G_i|$. The processors are now \textbf{split into two subgroups}:
+    \begin{itemize}
+        \item The first $\frac{P \cdot L}{N}$ processors handle all $L_i$.
+        \item The remaining $\frac{P \cdot G}{N}$ processors handle all $G_i$.
+    \end{itemize}
+    
+    \item The computation continues recursively within each subgroup. Each subgroup selects a new pivot, partitions its elements again into $L_i$ and $G_i$, and the processors are recursively split again.
+
+    \item This process continues until there are exactly $P$ subgroups, each of size 1. At that point, each processor performs a \textbf{local quicksort} on its portion of the array.
+\end{enumerate}
+
+\subsubsection{Shared Memory Implementation}
+
+In a shared memory system:
+
+\begin{itemize}
+    \item The $L_i$ subarrays are placed in the \textbf{beginning portion} of a shared memory array, and the $G_i$ subarrays are placed in the \textbf{remaining portion}.
+    \item Each processor must know where to write its $L_i$ and $G_i$ elements in the shared memory.
+\end{itemize}
+
+To compute the starting write positions efficiently, we use the \textbf{prefix sum} operation on the sizes of the $L_i$ and $G_i$ subarrays. The prefix sum provides:
+\begin{itemize}
+    \item The total number of $L$ elements before processor $P_i$, giving it an exact memory offset.
+    \item A similar offset for $G_i$ within the second half of the shared memory.
+\end{itemize}
+
+This avoids the need for locks or atomics, and allows processors to write concurrently without conflict. Prefix sums can be computed in $O(\log P)$ time and are highly efficient on parallel systems.
+
+\textbf{Recursive Step:}  
+In the next step, each subgroup (those handling $L_i$ and $G_i$ respectively) selects a new pivot, repeats the partitioning, and continues recursively as described above. When the number of subgroups reaches $P$, each processor holds its final partition and performs a local sort.
+
+\textbf{Final Output:}  
+This approach guarantees that each processor $P_i$ contains a sorted subarray, and:
+\[
+\text{All elements in } P_{i-1} <\text{All elements in } P_i < \text{All elements in } P_{i+1}
+\]
+achieving the final goal of global sorting in a distributed manner.
+
+\subsubsection{Message Passing Implementation}
+
+In a distributed memory setting (e.g., using MPI):
+
+\begin{itemize}
+    \item Each processor must know \textbf{where to send} its $L_i$ and $G_i$ elements.
+    \item This requires a \textbf{distributed prefix sum} to determine:
+    \begin{itemize}
+        \item Global indices in the $L$ or $G$ partition.
+        \item The destination processor based on cumulative counts and group sizes.
+    \end{itemize}
+    
+    \item For instance, the destination processor for a chunk of $L_i$ is determined by:
+    \[
+    \text{Processor index} = \left\lfloor \frac{\text{prefix sum of $L_i$ elements}}{\text{number of $L$ elements per processor}} \right\rfloor
+    \]
+    
+    \item The same applies for $G_i$.
+\end{itemize}
+
+This communication step can involve \textbf{all-to-all communication}, and in the worst case takes $O(N/P)$ time. The process is then repeated recursively on subgroups as before.
+
+\subsubsection*{Final Local Sort}
+
+Once each processor is assigned its final portion of the array, it performs a local sort. The complexity is:
+\[
+O\left(\frac{N}{P} \log_2 \frac{N}{P} \right)
+\]
+
+This variant of quicksort—called \textbf{Parallel Quicksort}—uses all processors efficiently and achieves good load balancing throughout the sorting process.
+
+\subsubsection{Complexity Analysis}
+
+The total time complexity of the parallel quicksort algorithm can be broken down into several components:
+
+\begin{itemize}
+    \item The number of partitioning steps (recursive levels) is $O(\log_2 P)$, since at each step, the processor groups are divided roughly in half until we reach $P$ groups.
+    
+    \item At each step, the following operations are performed:
+    \begin{itemize}
+        \item \textbf{Broadcast of pivot:} Can be implemented using a binary tree in $O(\log_2 P)$ time.
+        \item \textbf{Allreduce (to count $L$ and $G$ elements):} Also costs $O(\log_2 P)$ time.
+        \item \textbf{Prefix sum:} Needed to compute offsets for data redistribution. Costs $O(\log_2 P)$.
+        \item \textbf{All-to-all communication:} Used to redistribute $L_i$ and $G_i$ values among processors. This requires $O(N/P)$ time in the worst case.
+    \end{itemize}
+    
+    Therefore, the cost per partitioning step is:
+    \[
+    O(\log_2 P + N/P)
+    \]
+    And across $O(\log_2 P)$ levels, the total cost becomes:
+    \[
+    O(\log_2^2 P + \frac{N}{P} \log_2 P)
+    \]
+    
+    \item Once the partitioning completes, each processor performs a local sort on its portion. In the best case, each processor has roughly $N/P$ elements, giving:
+    \[
+    O\left(\frac{N}{P} \log_2 \frac{N}{P}\right)
+    \]
+\end{itemize}
+
+\textbf{Total Complexity:}
+\[
+O\left(\frac{N}{P} \log_2 \frac{N}{P}\right) + O\left(\log_2^2 P + \frac{N}{P} \log_2 P\right)
+\]
+
+\subsubsection*{Drawbacks}
+
+The major drawback of parallel quicksort lies in the potential for \textbf{load imbalance} and \textbf{underutilization of processors}. Unlike merge sort or radix sort, quicksort depends heavily on the choice of pivot.
+
+In the worst case, the pivot may divide the array very unevenly, leading to:
+\begin{itemize}
+    \item Some processors receiving significantly more data than others.
+    \item Unequal distribution of work during the final local sorting stage.
+\end{itemize}
+
+Thus, even though the algorithm scales well theoretically, its practical performance can suffer due to this inherent imbalance. There is no guaranteed strategy for choosing a pivot that results in equal-sized partitions every time. Therefore, quicksort, although fast sequentially, is often considered \textbf{not ideal for parallel sorting} due to its unpredictable behavior with respect to load balancing.
+
+For more details on parallel quicksort refer~\cite{kumar1994introduction}.
+
+Keeping all this in mind specialize algorithms were developed from the scratch for parallel computing.
+
+
+\subsection{Bitonic Sort}
+
+\subsubsection{Bitonic Sequence}
+A sequence of length $n$ is called a \emph{bitonic sequence} if it satisfies the following conditions:
+\begin{itemize}
+    \item There exists an index $i$ such that
+    \[
+    a_1 \leq a_2 \leq \ldots \leq a_i \quad \text{and} \quad a_i \geq a_{i+1} \geq \ldots \geq a_n.
+    \]
+    \item Any cyclic rotation of such a sequence is also a bitonic sequence.
+\end{itemize}
+
+We will now develop a method to sort a bitonic sequence. First, an unsorted sequence is transformed into a bitonic sequence, and then this bitonic sequence is converted into a sorted sequence. This approach avoids the pitfalls of parallel quicksort and leverages improved parallelization for sorting.
+
+For example, the sequence
+\[
+190,\;240,\;270,\;295,\;342,\;450,\;300,\;280\;150,\;170
+\]
+is a bitonic sequence with the peak element $a_i = 450$. Any cyclic rotation of this sequence is also a bitonic sequence. Thus, say the cyclic rotation of the sequence
+\[
+300,\;280,\;150,\;170,\;190,\;240,\;270,\;295,\;342,\;450
+\]
+is also a bitonic sequence.
+
+\subsubsection{Bitonic Property}
+Given a bitonic sequence $A$, we can form another sequence $B$ such that:
+\begin{align*}
+    B[i] &= \min\big(A[i],\, A[i+N/2]\big), \\
+    B[i+N/2] &= \max\big(A[i],\, A[i+N/2]\big),
+\end{align*}
+where $N$ is the length of the sequence.
+
+It can be shown that:
+\begin{itemize}
+    \item The lower half satisfies
+    \[
+    B[0], B[1], \ldots, B[N/2 - 1] \;\leq\; B[N/2], B[N/2+1], \ldots, B[N-1],
+    \]
+    meaning every element in the first half is less than or equal to every element in the second half.
+    \item Both halves themselves form bitonic sequences of length $N/2$.
+\end{itemize}
+In the given example, the $B$ array would be:
+\[
+240,\;270,\;150,\;170,\;190,\;300,\;280,\;295,\;342,\;450
+\]
+Note that the first half is less than or equal to every element in the second half, and both halves themselves form bitonic sequences of length $N/2$. This gives an idea of divide and conquer: we divide the elements of the bitonic sequence into two halves using the bitonic property and continue this process until we reach the base case of just two elements, for which sorting is trivial. Thus, we obtain a completely sorted sequence where the elements in the lower half are always smaller than or equal to the elements in the upper half. Thus, we have sorted the elements in ascending order.
+
+Note that we can also use the same method for sorting the elements in descending order where the elements in the upper half are always smaller than or equal then the elements in the lower half. This can be done by slightly changin the bitonic property to form the sequnece B as follows:
+\begin{align*}
+    B[i] &= \max (a[i],A[i+N/2])\\
+    B[i+N/2] &= \min(A[i],A[i+N/2])
+\end{align*}
+
+\subsubsection{Converting a Bitonic Sequence into a Sorted Sequence}
+
+To convert a bitonic sequence of length $N$ into a sorted sequence, we repeat the process described above recursively. 
+
+\begin{itemize}
+    \item In the first stage, the sequence is divided into two bitonic sequences of length $N/2$ each.
+    \item In the second stage, each of these is further divided into four bitonic sub-sequences of length $N/4$ each.
+    \item This process continues for $\log N$ stages.
+\end{itemize}
+
+After $\log N$ stages, a completely sorted sequence is obtained. This entire process is known as \textbf{bitonic merge}. Refer to the following example as shown in the figure~\ref{fig:bitonicmerge}.
+\begin{figure}[ht]
+    \centering
+    \includegraphics[width=\linewidth]{images/10-parallel-algorithms/BitonicMerge.png}
+    \caption{Bitonic Merge}
+    \label{fig:bitonicmerge}
+\end{figure}
+\subsubsection{Converting an Unsorted Sequence into a Bitonic Sequence}
+
+Note that we are not done yet, as we have only shown how to convert a bitonic sequence into a sorted sequence. We now need to explain how to transform an \emph{unsorted} sequence into a bitonic sequence.
+
+In a bitonic sort, the original unsorted sequence of length $N$ is first converted into a bitonic sequence of length $N$, and then the bitonic merge procedure described earlier is applied to obtain a fully sorted sequence.
+
+\medskip
+\noindent
+\textbf{Key observation:} Any sequence of length $2$ is trivially a bitonic sequence. Larger bitonic sequences are constructed iteratively, starting from sequences of length $2$. Refer the example as shown in figure~\ref{fig:bitonicsort} for converting an unsorted sequence to a bitonic sequence.
+\begin{figure}[ht]
+    \centering
+    \includegraphics[width=\linewidth]{images/10-parallel-algorithms/BitonicSort.png}
+    \caption{Bitonic Sort Illustration}
+    \label{fig:bitonicsort}
+\end{figure}
+\medskip
+\noindent
+\textbf{Procedure:}
+\begin{enumerate}
+    \item \textbf{First phase:} Partition the sequence into consecutive sub-sequences of length $2$. Sort each pair such that the first subsequence is in \emph{ascending order}, and the next subsequence is in \emph{descending order}. After this step, each pair of two elements is a bitonic sequence of length $2$.
+    \item Merge each pair of these sorted sub-sequences to form bitonic sequences of length $4$.
+    \item \textbf{Second phase:} Consider consecutive sub-sequences of length $4$. Sort them into ascending and descending order alternately, and merge them to form bitonic sequences of length $8$.
+    \item Continue this process until a single bitonic sequence of length $N$ is obtained.
+\end{enumerate}
+
+At the end of $\log_2 N$ phases, a bitonic sequence of length $N$ is formed, which is then converted into a sorted sequence using the bitonic merge procedure.
+
+
+Note that the bitonic sorting algorithm is not restricted to cases where $N$ is a power of two. 
+It can also be extended to sequences where $N$ is not a power of two by decomposing the sequence 
+into parts whose sizes are powers of two and then applying the bitonic sort on each part individually. 
+Finally, the sorted parts can be merged using an appropriate merging strategy to obtain the 
+completely sorted sequence.
+
+\subsubsection{Time Complexity}
+
+\medskip
+\noindent
+\textbf{Parallel Time complexity analysis:}
+\begin{itemize}
+    \item The algorithm consists of $\log_2 N$ phases.
+    \item Each phase $i$ contains $i$ stages, where the comparisons and exchanges are performed.
+\end{itemize}
+
+Thus, the total number of stages across all phases is:
+\[
+\sum_{i=1}^{\log_2 N} i = \frac{\log_2 N \, (\log_2 N + 1)}{2} = O(\log_2^2 N).
+\]
+Hence, the overall parallel time complexity of the bitonic sorting network is:
+\[
+T(N) = O(\log_2^2 N).
+\]
+
+The overall sequential complexity will be $O(N\log^2N)$ because in each of the phases it performs $i$ compare-exchange operations.
+
+\subsubsection{Parallelization Hypercube and Mesh Networks}
+Assume that the number of processors equals the number of elements $N$.
+One of the key advantages of the bitonic sorting network is that it maps efficiently onto 
+hypercube interconnection networks. In a hypercube of dimension \( d = \log_2 N \), 
+each processor corresponds to a vertex (node) of the hypercube, and each edge represents a 
+direct communication link between two processors whose binary addresses differ in exactly one bit.
+
+For a bitonic sorting network of size \( N \), we require a \( d = \log_2 N \)-dimensional hypercube. Each processor is assigned a unique d-bit binary address ranging from \( 000\ldots 0 \) to \( 111\ldots 1 \). Two processors are directly connected if their addresses differ by exactly one bit.
+
+During each compare-exchange operation in the bitonic sorting phases, the algorithm only needs to 
+exchange data between pairs of processors whose addresses differ in one bit. This naturally fits the hypercube connectivity, as each stage of the bitonic merge corresponds to communication along a specific dimension of the hypercube.
+
+\paragraph{Example for \( N=8 \):}
+
+Consider the initial phase of bitonic sorting with 8 elements distributed across processors 
+with addresses \( 000, 001, 010, 011, 100, 101, 110, 111 \).
+Suppose the first compare-exchange pairs processors differing in the most significant bit (MSB).
+Thus, the pairs are:
+\[
+(000,100), \ (001,101), \ (010,110), \ (011,111).
+\]
+Each pair exchanges data if needed, and this corresponds to communication along the MSB dimension of the hypercube.
+
+In the next stage, communication occurs along the middle bit (second bit), 
+pairing processors like:
+\[
+(000,010), \ (001,011), \ (100,110), \ (101,111).
+\]
+Finally, in the last stage, communication happens along the least significant bit (LSB):
+\[
+(000,001), \ (010,011), \ (100,101), \ (110,111).
+\]
+
+This process repeats across all phases of the bitonic sort.
+
+\textbf{Mapping to a Mesh Network}
+When mapping bitonic sort to a mesh network (2D grid of processors), a direct hypercube mapping is not possible due to limited connectivity. To address this, a \emph{shuffle-row mapping} is used, which permutes processor indices in a way that emulates hypercube communication 
+on a mesh by reshaping the communication pattern.
+
+The shuffle-row mapping ensures that the pairs of processors that need to perform compare-exchange operations in each phase are placed as close as possible in the mesh topology, minimizing the communication overhead. This is because the small distance interaction are most frequently called across the phases. For example, 2-element interactions will occur in each phase, 4-element interactions will occur in one less phase and so on. Thus, the frequently occurring interactions are mapped to those nodes that involve less number of hops. Thus, the smaller the distance frequent is the interaction between the two.
+
+In general, the array of size $N$ is distributed across $P$ processors using a block distribution scheme, i.e., each processor initially holds $\frac{N}{P}$ elements. Bitonic sort requires $\log_2 N$ phases in total, and each phase consists of multiple stages that perform pairwise compare-and-exchange operations.
+
+Only the last $\log_2 P$ phases out of the total $\log_2 N$ phases require inter-processor communication. This is because for the first $\log N/P$ phases all the elements that require compare and exchange will be residing in the processor. Thus, communication will be required only in the last $\log_2 P$ phases out of the $\log N$ phases. During these phases, elements need to be exchanged between processors to ensure global ordering. 
+
+In each of these $\log_2 P$ phases, a subset of the stages involves inter-processor compare-and-exchange operations. Specifically, in the last phase, out of the $\log_2 N$ stages, the first $\log_2 P$ stages involve communication across processors. Each communication step corresponds to a compare-and-exchange between elements held by different processors. Also this will not be an All-to-All communication but the communications involved will be structured and be between only few of the specific processes out of all. This also makes the programming easy because of these nice properties.
+
+Thus, the total number of communication steps is:
+\[
+O(\log^2 P)
+\]
+
+Each processor performs local bitonic sort operations on its $\frac{N}{P}$ elements. The computational complexity for bitonic sort on $\frac{N}{P}$ elements is:
+\[
+O\left(\frac{N}{P} \log^2 N\right)
+\]
+The overall parallel bitonic sort thus involves:
+\begin{itemize}
+    \item Communication cost: 
+    \[
+    O\left(\frac{N}{P} \log^2 P\right)
+    \]
+    \item Computation cost:
+    \[
+    O\left(\frac{N}{P} \log^2 N\right)
+    \]
+\end{itemize}
+
+\subsubsection*{Example for $N=8$}
+
+Consider sorting $N = 8$ elements using $P=4$ processors. Each processor holds $\frac{8}{4}=2$ elements initially. Bitonic sort requires $\log_2 8 = 3$ phases.
+
+\begin{enumerate}
+    \item \textbf{Phase 1:} Each processor sorts its two elements locally (no communication required).
+    \item \textbf{Phase 2:} Pairs of processors (e.g., Processor 0 with Processor 1, Processor 2 with Processor 3) perform compare-and-exchange operations between their local sequences to form larger bitonic sequences of length $4$.
+    \item \textbf{Phase 3:} Processors are paired again (e.g., Processor 0 with Processor 2, Processor 1 with Processor 3) to merge the two bitonic sequences of length $4$ into a globally sorted sequence of length $8$.
+\end{enumerate}
+
+In this example, the last $\log_2 P = 2$ phases (Phase 2 and Phase 3) involve communication between processors. Each communication step corresponds to a pairwise exchange of elements to maintain the bitonic property during merging.
+
+In general, it is applied to small sequences due to high computation complexity and has poor speedup for greater than thousand processors due to high communication complexities. But because of its nice properties it is generally used in CUDA's sorting library for threads within a warp.
+
+\subsection{Sample Sort}
+This method, known as \textbf{Parallel Sorting by Regular Sampling (PSRS)}, is an efficient algorithm for parallel sorting.
+
+\begin{enumerate}
+    \item Each processor sorts its local data.
+    \item Each processor selects a sample vector of size $p-1$, where the $k$th element is chosen at index $\frac{N}{p} \cdot \frac{(k+1)}{p}$.
+    \item All processors send their selected samples to processor $0$, where they are merged and sorted.
+    \item Processor $0$ defines a vector of $p-1$ splitters, choosing them at regular intervals starting from $\frac{p}{2}$ elements, i.e., the $k$th splitter is at position $p\left(k+\frac{1}{2}\right)$, and broadcasts this vector to all processors.
+    \item Each processor uses the splitters to determine the correct destination processors for its local data partitions and performs an all-to-all exchange.
+    \item Each processor merges the received data chunk into a sorted list.
+\end{enumerate}
+
+Consider the following example: a global unsorted array is distributed across $p=3$ processors.
+
+\begin{itemize}
+    \item In phase $1$, each processor sorts its local data and selects $p=3$ samples at regular intervals.
+    \item In phase $2$, all $p^2$ samples are sent to processor $0$, which merges and sorts them. From these $p^2$ elements, it selects $p-1=2$ splitters at regular intervals and broadcasts them to all processors.
+    \item Each processor partitions its data based on these $p-1$ splitters into $p=3$ partitions. Elements in partition $i$ are less than or equal to splitter $i$, while elements in partition $i+1$ are greater than or equal to splitter $i$. Since the local sequences are already sorted, this partitioning can be performed efficiently using binary search.
+    \item After partitioning, the property holds that for any processors, elements in partition $i$ are less than or equal to the elements in partition $i+1$. For example, partition $0$ across all processors contains elements less than or equal to those in partition $1$ of any processor.
+    \item Each processor then sends its partition $i$ to processor $i$, where the partitions are merged using $p$-way merge sort as there are $p$ sorted arrays to be merged.
+\end{itemize}
+This process is as shown in figure~\ref{fig:sample_sort1} and ~\ref{fig:sample_sort2}.
+\begin{figure}[ht]
+    \centering
+    \includegraphics[width=\linewidth]{images/10-parallel-algorithms/Sample_sort1.png}
+    \caption{Sample Sort Phases $1$ and $2$}
+    \label{fig:sample_sort1}
+\end{figure}
+After this process, the final arrangement ensures that all elements in processor $i$ are less than or equal to those in processor $i+1$, and the elements within each processor are sorted as required.
+\begin{figure}[ht]
+    \centering
+    \includegraphics[width=\linewidth]{images/10-parallel-algorithms/Sample_sort2.png}
+    \caption{Sample Sort Phases $3$ and $4$}
+    \label{fig:sample_sort2}
+\end{figure}
+\subsubsection{Analysis}
+
+The first phase of local sorting takes 
+\[
+O\left(\frac{n}{p} \log_2 \frac{n}{p}\right).
+\]
+In the second phase, assuming quicksort is used, sorting the $p(p-1)$ elements in processor~0 requires a complexity of 
+\[
+O\left(p^2 \log_2 p^2\right).
+\]
+Each processor performs $p-1$ binary searches on $\frac{n}{p}$ elements, leading to a complexity of 
+\[
+O\left(p \log \frac{n}{p}\right),
+\]
+(note that here we can omit re-examining the data that has already been partitioned to the left of the splitter, since those elements are guaranteed to be less than the splitter).
+
+In the third phase, each processor merges $p$ sublists.  
+Recall that one of the reasons for not using a simple quicksort-based approach was the lack of guaranteed balance in the output.  
+Here, because of the \emph{regular sampling}, it can be shown that the size of the data merged by any processor is no more than 
+\[
+\frac{2n}{p}
+\]
+elements. Thus, the complexity of the merge sort phase is 
+\[
+O\left(\frac{2n}{p} \log_2 p\right).
+\]
+
+Summing up, the worst-case total complexity is 
+\[
+O\left(\frac{n}{p} \log_2 n\right).
+\]
+
+\medskip
+\noindent
+\textbf{Communication Complexity:}  
+In the first phase, there is no communication.  
+In the second phase, $p(p-1)$ data items are collected and $p-1$ data items are broadcast.  
+In the third phase, each processor sends $p-1$ sublists to the other $p-1$ processors; these processors work on the sublists independently.  
+Thus, the total communication complexity will be 
+\[
+O\left(\frac{n}{p} \cdot (p-1)\right).
+\]
+
+\medskip
+\noindent
+However, this approach is not scalable for a large number of processors because it requires each processor to share $p$ samples, and processor~0 must handle merging $p(p-1)$ elements. For example, for $p=1634$ processors, this would require around 16~GB of memory at processor~0.
+
+\medskip
+\noindent
+\textbf{Variant: Sorting by Random Sampling}  
+One of the variants of this method is \emph{sorting by random sampling}.  
+The main difference is that instead of sorting the data and picking samples at regular intervals, samples are picked randomly.  
+Here, each processor performs random sampling and sends its samples to processor~0.  
+While processor~0 sorts the samples and the (non-blocking) communication takes place, each processor locally sorts its data.  
+
+The advantage is that random sampling can be retrieved before local sorting, thus allowing overlap between sorting and splitter calculation, rather than first sorting the data and then selecting the samples.  
+However, this variant does not provide the same load balancing guarantees: the bound that ensures a maximum of $\frac{2n}{p}$ elements per processor only applies to regular sampling.
+
+\subsection{Radix Sort}
+We will now understand radix sort using an example. Consider the following numbers:
+\[
+175,\; 32,\; 5,\; 79,\; 140,\; 221,\; 20
+\]
+
+Start with the least significant bit (LSB) and arrange the elements based on it:
+\[
+140,\; 20,\; 221,\; 32,\; 175,\; 5,\; 79
+\]
+
+Next, arrange them based on the second least significant bit:
+\[
+5,\; 221,\; 20,\; 32,\; 140,\; 175,\; 79
+\]
+
+Finally, arrange based on the third least significant bit (which is also the most significant bit in this example):
+\[
+5,\; 20,\; 32,\; 79,\; 140,\; 175,\; 221
+\]
+
+This is the sorted array as required. In this example, we used decimal numbers, but radix sort is generally implemented using the binary representation of keys.
+
+During each step, the algorithm places every key into a bucket corresponding to the value of a subset of the key's bits. A $k$-bit radix sort examines $k$ bits in each iteration ($2^k$ buckets). It is straightforward to parallelize by assigning a subset of buckets to each processor. 
+For ensuring load balance, in each iteration, we assign variable number of buckets to each processor. Each processor counts how many of its keys will go to each bucket. Sum up these histograms with reductions. Once a processor receives this combined histogram, it can adaptively assign buckets. This can be done using all reduce operation so that each processor knows how much data goes to which processors bucket across all the processors in the next iteration. So the buckets would be distributed non-uniformly in such a way that in each iteration the number of elements each processor has would be uniform to achieve load balance.
+
+\subsubsection{Analysis}
+This method requires multiple iterations of costly all-to-all communication. Moreover, the cache efficiency is low, as any given key can move to any bucket irrespective of the destination of the previously indexed key. This irregular movement increases communication overhead. 
+
+The main advantage is that it achieves good load balance compared to the sampling algorithm. Note that, unlike in the sampling algorithm where we are required to send $p^2$ elements to a single processor (which then becomes a bottleneck due to the merging requirement), this algorithm avoids such a bottleneck and does not require as much space or time at a single processor.
+
+\subsection{Histogram Sort}
+Histogram sort is also a splitter-based method. The histogram determines a set of $p-1$ splitters, but instead of selecting them in one pass, it uses an iterative approach. A processor broadcasts $k$ ($k > p-1$) initial splitter guesses, called a \emph{probe}, where the initial guesses are spaced evenly over the data range. The procedure is as follows:
+
+\begin{enumerate}
+    \item Each processor sorts its local data.
+    \item Each processor creates a histogram based on its local data and the splitter guesses.
+    \item A reduction operation sums up all the histograms.
+    \item A designated processor analyzes which splitter guesses were satisfactory (in terms of load balance).
+    \item If the splitters are unsatisfactory, the processor broadcasts a new probe and the process repeats from step 2; otherwise, proceed to the next step.
+    \item Each processor sends its local data to the appropriate processors using an all-to-all exchange.
+    \item Each processor merges the data chunk it receives.
+\end{enumerate}
+
+The main advantages of histogram sort are:
+\begin{itemize}
+    \item Unlike the sample sort algorithm, there is no single processor bottleneck for determining splitters, as they are refined iteratively across processors.
+    \item It achieves better load balancing because processors perform fine-grained adjustments of the splitters (similar in spirit to radix sort) until the load is evenly distributed across partitions.
+    \item Compared to radix sort, histogram sort incurs less communication overhead. In radix sort, each bucket’s data must be exchanged among all processors during every pass, whereas in histogram sort, only the \emph{counts} (i.e., histogram values) are exchanged during the iterations. The actual data is communicated only once, after the splitters are determined satisfactorily.
+\end{itemize}
+
+Thus, histogram sort combines the benefits of both sample sort and radix sort: it avoids the single-processor bottleneck of sample sort and reduces the excessive communication of radix sort. As a result, it has been shown to scale well even for very large datasets and processor counts.
+
+For further detailed readings refer~\cite{li1993versatility,shi1992parallel,solomonik2010highly} and book~\cite{kumar1994introduction}.

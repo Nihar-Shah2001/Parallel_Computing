@@ -1,0 +1,833 @@
+\chapter{Parallel Programming Principles, Classification and Steps}
+\section{Parallelization Principles}
+Parallel programs incur overheads that are not present in sequential programs. These overheads include:
+\begin{itemize}
+    \item \textbf{Communication Overhead} – Time taken to communicate between processors.
+    \item \textbf{Synchronization Overhead} – Time taken to synchronize among processors.
+    \item \textbf{Idling Overhead} – Time a processor spends waiting for other processors to reach the same execution point.
+\end{itemize}
+A well-designed parallel program aims to minimize these overheads.
+
+\subsection{Evaluation of Parallel Programs}
+
+The performance of a parallel program is evaluated using the following metrics:
+\begin{itemize}
+    \item \textbf{Execution Time} $(T_p)$ – The total time taken by the parallel program to complete execution.
+    \item \textbf{Speedup} $(S)$ – The ratio of the time taken by the \textit{best} sequential program to the time taken by the parallel program:
+    \[
+        S(p,n) = \dfrac{T(1,n)}{T(p,n)}
+    \]
+    where $T(1,n)$ is the execution time of the best sequential algorithm for a problem of size $n$, and $T(p,n)$ is the time taken by the parallel algorithm using $p$ processors.
+
+    Ideally, we expect a speedup of $p$, meaning the parallel execution time should be reduced by a factor of $p$. However, in practice, $S(p,n) < p$ due to the overheads introduced by communication, synchronization, and processor idling.
+
+\begin{note}
+In some cases, we may even get $S(p,n) > p$. This is called \textbf{superlinear speedup}. A large dataset in a sequential program may not fit in the cache, resulting in many cache misses. However, in a parallel program, the data is distributed among the processors, and each processor deals with a smaller subset of the data. This smaller subset can often fit into the individual processor’s cache, leading to fewer cache misses.
+
+Therefore, by decomposing the problem across $p$ processors, each processor only requires a fraction of the total data. If each processor’s working data fits into its cache, cache efficiency improves significantly. This leads to better-than-expected performance, and the speedup observed can exceed $p$. When this happens, we say that the program exhibits \textbf{superlinear speedup}.
+\end{note}
+
+\item \textbf{Efficiency} -- While speedup tells us how much faster the program runs in parallel, it does not indicate how effectively the resources are being utilized. For example, a speedup of 3 can be achieved using either 3 processors or 100 processors.
+
+To quantify this, we define \textbf{efficiency} as the speedup normalized by the number of processors:
+\[
+E(p,n) = \frac{S(p,n)}{p}
+\]
+Efficiency tells us how well the program utilizes the available processors. A low efficiency implies that parallelization overheads (communication, synchronization, or idling) are dominating the execution time. Generally, $E(p,n) < 1$, but in rare cases where superlinear speedup occurs, efficiency can exceed 1.
+
+\item \textbf{Scalability} -- This refers to the ability of a parallel program to maintain efficiency as the number of processors increases. Scalability is crucial because we often wish to solve larger problems using more computational resources.
+
+Scalability analysis involves studying how the speedup and efficiency behave with:
+\begin{itemize}
+    \item increasing number of processors $p$, or
+    \item increasing problem size $n$.
+\end{itemize}
+
+A well-scaled program maintains high efficiency as we increase $p$ and/or $n$. Poor scalability indicates that the program cannot effectively utilize more processors due to increasing overheads or limited parallelism.
+
+Ideally:
+\begin{itemize}
+    \item Speedup $S(p,n)$ should increase linearly with $p$.
+    \item Efficiency $E(p,n)$ should remain constant with increasing $p$.
+\end{itemize}
+
+However, in practice:
+\begin{itemize}
+    \item Speedup is typically sub-linear due to overheads.
+    \item Efficiency usually decreases as the number of processors increases.
+\end{itemize}
+
+This behavior is captured by \textbf{Amdahl's Law}.
+
+\textbf{Amdahl's Law:} The performance improvement achievable through parallel execution is limited by the fraction of the program that must remain sequential. In the context of parallel programming, Amdahl's Law states that the speedup of a program is fundamentally constrained by the portion that cannot be parallelized.
+
+Let $t_s$ denote the execution time of a sequential program. Suppose a fraction $f_s$ of the program is inherently sequential (non-parallelizable), and the remaining fraction $f_p = 1 - f_s$ is perfectly parallelizable. Then, the execution time of the program on $p$ processors can be expressed as:
+\[
+t_p = f_s t_s + \frac{f_p t_s}{p}
+\]
+The speedup $S(p)$ achieved by using $p$ processors is defined as the ratio of the sequential execution time to the parallel execution time:
+\[
+S(p) = \frac{t_s}{t_p} = \frac{t_s}{f_s t_s + \frac{f_p t_s}{p}} = \frac{1}{f_s + \frac{f_p}{p}}
+\]
+Thus, the speedup is fundamentally limited by the sequential portion $f_s$ of the code. No matter how many processors are used, the non-parallelizable part becomes the bottleneck, preventing infinite speedup.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.8\textwidth]{images/04-programming-principles/amdahl.png}
+    \caption{Amdahl's Law: Speedup vs. Number of Processors for Different Parallel Fractions}
+    \label{fig:amdahl}
+\end{figure}
+
+As shown in Figure~\ref{fig:amdahl}, even for highly parallelizable programs (e.g., $f_p = 0.95$), the speedup curve begins to flatten as the number of processors increases. This illustrates that beyond a certain point, adding more processors yields diminishing returns due to the fixed cost of the sequential part. This effect becomes more prominent as $p$ grows large, clearly demonstrating the limitations imposed by Amdahl's Law.
+
+The Amdahl's Law assumes that the problem size is fixed even on increasing the number of processors, thus the fractions $f_s$ and $f_p$ remain constant. 
+But, in reality, the problem size often increases with the number of processors. Thus, Gustafson's Law was proposed to address this issue.
+
+\textbf{Gustafson's Law: }Increase the problem size proportionally so as to keep the overall time constant. Here, the proportional increase means that the order of computations should increase proportionally to the number of processors, in order to keep the overall execution time approximately constant. It does not mean simply increasing the input size linearly.
+
+\textbf{Strong Scaling: }The scaling behavior observed when the problem size is kept constant while the number of processors increases is known as \textit{strong scaling}. This is the perspective assumed by Amdahl's Law.
+
+\textbf{Weak Scaling: }The scaling behavior observed when the problem size increases proportionally with the number of processors, in order to maintain constant workload per processor, is called \textit{weak scaling}. This is the perspective taken in Gustafson's Law.
+
+\item \textbf{Isoefficiency:} Generally, the efficiency of a parallel program decreases with an increasing number of processors $P$ and increases with a growing problem size $N$. Isoefficiency measures the ability of a program to maintain constant efficiency as both the number of processors and the problem size increase.
+
+For example, consider the formula for the parallel Gaussian Elimination routine used in the LAPACK library for solving linear systems:
+\[
+T_{\text{par}}(N,P) = \frac{2}{3} \frac{N^3}{P} t_f + \frac{(3 + \frac{1}{4} \log_2 P) N^2}{\sqrt{P}} t_v + (6 + \log_2 P) N t_m
+\]
+\[
+T_{\text{seq}}(N) = \frac{2}{3} N^3 t_f
+\]
+\[
+E = \frac{T_{\text{seq}}(N)}{P T_{\text{par}}(N,P)} = \left( 1 + \frac{3}{2} \frac{\sqrt{P}(3 + \frac{1}{4} \log_2 P)}{N} \frac{t_v}{t_f} + \frac{3}{2} \frac{P(6 + \log_2 P)}{N^2} \frac{t_m}{t_f} \right)^{-1}
+\]
+where:
+\begin{itemize}
+    \item $t_f$ is the time per floating-point operation,
+    \item $t_v$ is the time per vector operation,
+    \item $t_m$ is the time per memory operation.
+\end{itemize}
+
+From the dominant terms in the efficiency expression, we observe that as $P$ increases, the problem size $N$ must also increase to maintain constant efficiency. Specifically, we find that $N = \mathcal{O}(\sqrt{P})$ suffices. Since the computational complexity of Gaussian Elimination is $\mathcal{O}(N^3)$, the corresponding isoefficiency function becomes:
+\[
+\text{Isoefficiency} = \mathcal{O}(P \sqrt{P})
+\]
+
+The isoefficiency function thus captures the growth rate of the problem size required to maintain efficiency with increasing processors. A program with a smaller isoefficiency function scales better. That is, it requires fewer additional processors for a given increase in problem size to preserve performance.
+
+For instance, consider two parallel programs with isoefficiency functions $W_1 = \mathcal{O}(P)$ and $W_2 = \mathcal{O}(\sqrt{P})$. The second program is more scalable since it needs fewer processors for the same increase in workload.
+
+In summary:
+\begin{itemize}
+    \item A smaller isoefficiency function indicates better scalability.
+    \item Algorithms with linear or sub-linear isoefficiency (e.g., $\mathcal{O}(P)$ or $\mathcal{O}(\sqrt{P})$) are considered highly scalable.
+    \item Algorithms with quadratic or exponential isoefficiency functions are poorly scalable.
+\end{itemize}
+
+\end{itemize}
+For further details refer to sections 5.1 to 5.6 in ~\cite{kumar1994introduction},~\cite{williams2009roofline}.
+
+\section{Parallel Program Models}
+Classification based on the way the program and data are written and executed:
+\begin{itemize}
+    \item \textbf{Single Program Multiple Data (SPMD):} A single program is written and run on multiple processors. Each processor runs the same program but operates on different data using processor IDs to determine which part of the data to handle. It is the most common model used in parallel programming.
+    
+    \item \textbf{Multiple Program Multiple Data (MPMD):} Different processors run different programs on different data. It is mainly used in distributed memory systems. For example, it is used in climate modeling. However, it is not a very popular model in general-purpose parallel computing.
+\end{itemize}
+
+\subsection{Programming Paradigms}
+Classification based on how the parallel program handles memory:
+
+\begin{itemize}
+    \item \textbf{Shared Memory Model:} A common global memory is used to access data among multiple processes or threads. Examples include Threads, OpenMP, and CUDA.
+    
+    \item \textbf{Message Passing Model:} No global memory is shared. Processes explicitly send and receive data when required. The most common example is MPI (Message Passing Interface).
+\end{itemize}
+
+\section{Parallelizing a Program}
+
+There is no universal rule for parallelizing a program, as it heavily depends on the specific application. Given a sequential program or algorithm, there are four general steps to produce a parallel version:
+
+\begin{itemize}
+    \item \textbf{Decomposition:} Identify parallel tasks with a high degree of potential concurrent activity. This involves splitting the problem into tasks that can be executed in parallel.
+
+    \item \textbf{Assignment:} Assign the tasks to processors by grouping them into processes with balanced workloads. That is, each process should ideally perform an equal amount of work. Assignment is not necessarily part of the decomposition step. Instead, it focuses on grouping tasks for each process to achieve load balance while minimizing communication and management overhead. 
+
+    This step is often performed using structured methods such as code inspection (e.g., parallel loops) or domain knowledge of the application. Grouping can be done statically (at compile time) or dynamically (at runtime) depending on the load characteristics.
+
+    Both decomposition and assignment are typically independent of the underlying architecture or programming model. However, the cost and complexity of using different primitives can influence these decisions.
+
+    \item \textbf{Orchestration:} Manage the execution of the parallel program. This involves handling synchronization and communication between processes or threads to ensure correctness and performance.
+
+    \item \textbf{Mapping:} Map the processes to physical processors. The goal is to minimize communication overhead by efficiently placing processes on processors, especially in distributed-memory systems.
+\end{itemize}
+
+
+\subsection{Data Parallelism and Data Decomposition}
+
+\textbf{Data Parallelism:} In this approach, the given data is divided across the processing entities. Each process \emph{owns} and \emph{computes} on a portion of the data, and determines which data to communicate with other processes. This is often referred to as the \textit{owner computes} rule. The data is partitioned into chunks, and each chunk is assigned to a process. Thus, parallelism is driven by the data distribution rather than the task structure. 
+
+\textbf{Domain Decomposition:} In simulation-based applications, the multi-dimensional domain is divided into subdomains corresponding to the number of processing entities. This technique is known as domain decomposition. The $P$ processes are arranged into a multidimensional \emph{process grid}.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.8\textwidth]{images/04-programming-principles/domain.png}
+    \caption{Domain Decomposition}
+    \label{fig:domain}
+\end{figure}
+
+As shown in Figure~\ref{fig:domain}, if the process grid is arranged as a $1 \times 5$ grid, then a two-dimensional domain can be decomposed into five equal parts. Each process is assigned one subdomain. The decomposition is performed in such a way that inter-process communication is minimized.
+
+The same principle applies to higher-dimensional domains. Figure~\ref{fig:domain} illustrates several ways to decompose the domain based on different process grid arrangements. The key objective is to map the computational domain onto the process grid such that communication costs are reduced, while ensuring balanced computational workload across processes.
+
+
+\subsubsection{Data Distributions}
+
+To divide data along a particular dimension using processes arranged in that dimension, various data distribution schemes are employed. The most common schemes include:
+
+\begin{itemize}
+    \item \textbf{Block Distribution:} The data is divided into contiguous blocks, and each block is assigned to a process. This is the simplest form of distribution and works well when the data is uniformly distributed.
+    
+    \item \textbf{Cyclic Distribution:} Data elements are distributed to processes in a round-robin (cyclic) fashion. This is particularly useful when the data is irregular or when load balancing is important.
+    
+    \item \textbf{Block-Cyclic Distribution:} A hybrid scheme combining block and cyclic distributions. Data is divided into small blocks, and these blocks are then distributed cyclically among the processes. This offers both improved load balancing and spatial locality.
+\end{itemize}
+
+An example is illustrated in Figure~\ref{fig:data_distribution}.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.8\textwidth]{images/04-programming-principles/data_distribution.png}
+    \caption{Illustration of Data Distribution Schemes}
+    \label{fig:data_distribution}
+\end{figure}
+
+In this figure, the process grid is arranged as a $2 \times 3$ grid, and the data blocks are distributed in a cyclic manner. Each process receives a portion of the data based on the chosen distribution scheme, and the pattern of assignment directly influences the communication and computation balance in parallel applications.
+
+\subsubsection{Task Parallelism}
+
+In task parallelism, a problem is decomposed into a set of tasks that can be executed concurrently. This approach is especially useful when the data is not uniformly distributed, or when the computation cannot be easily partitioned based on data.
+
+Independent tasks are identified and assigned to different processors through a process called \textit{mapping}. The objectives of task mapping are twofold: 
+\begin{enumerate}
+    \item To balance the workload across all processors.
+    \item To minimize inter-task communication by reducing inter-group dependencies.
+\end{enumerate}
+
+This decomposition is typically represented using a \textit{task graph}, also known as a \textit{task dependency graph}, as shown in Figure~\ref{fig:task_graph}.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.8\textwidth]{images/04-programming-principles/task_graph.png}
+    \caption{Task Dependency Graph}
+    \label{fig:task_graph}
+\end{figure}
+
+Each node in the graph represents a task, which may correspond to a statement or a block of statements in a program. The edges indicate dependencies between tasks—i.e., one task must be completed before another can begin.
+
+Consider the task graph in Figure~\ref{fig:task_graph}, which follows a tree-like structure. The eight leaf nodes at the bottom are independent and can be executed in parallel. These are then merged in successive levels: 8 tasks combine to form 4, then 2, and finally a single task at the root.
+
+Assume we have 8 processors available. We can assign the 8 independent tasks at the leaf level to the 8 processors. When two tasks need to be merged, the computation can be assigned to one of the processors already involved with the previous tasks. This leverages data locality—one processor already holds partial results, and only the additional data from the other processor needs to be communicated, thereby reducing communication overhead.
+
+In general, the problem of optimally assigning tasks from a task graph to processors—such that both load is balanced and communication is minimized—is NP-complete. Therefore, heuristic approaches are typically employed to generate efficient mappings.
+
+\subsection{Orchestration}
+Orchestration is the process of managing the execution of a parallel program. It involves coordinating synchronization and communication between processes to ensure correctness and efficiency.
+
+\subsubsection{Maximizing Data Locality}
+This refers to executing computations such that the data required is already available locally in the processor, thus reducing communication overhead. Orchestration aims to:
+\begin{itemize}
+    \item \textbf{Minimize the volume of data exchange} — e.g., avoid sending intermediate results unnecessarily.
+    \item \textbf{Minimize the frequency of interactions} — e.g., use techniques such as packing to reduce communication calls.
+\end{itemize}
+
+Consider computing the dot product of two vectors $A$ and $B$. The operation involves multiplying corresponding elements and summing the results. The multiplication step is inherently parallelizable — each processor can independently compute partial products. 
+
+For the summation step, we have two options:
+\begin{itemize}
+    \item Each processor sends its partial product to a master process, which performs the summation.
+    \item Each processor computes its partial sum locally, and only the final results are sent to the master process for aggregation.
+\end{itemize}
+
+The second option is more efficient, as it reduces the volume of data communicated.
+
+Point-to-point communication between processors involves two important costs:
+\begin{itemize}
+    \item \textbf{Latency} — the time to establish the communication connection.
+    \item \textbf{Bandwidth} — the rate (e.g., MB/s) at which data is transferred.
+\end{itemize}
+
+To illustrate how orchestration can minimize these costs, suppose a processor needs to send 10 arrays to another processor. There are two options:
+\begin{enumerate}
+    \item Send each array individually. This incurs the latency cost 10 times.
+    \item Pack all 10 arrays into a single message and send them together. This incurs the latency cost only once.
+\end{enumerate}
+
+While the total data volume remains the same, the second method reduces the number of communications, thereby reducing total latency. This strategy is known as \textbf{packing}. It significantly improves performance by minimizing the frequency of interactions.
+
+\subsubsection{Minimizing contention and hotspots}
+\textbf{(Avoiding communication bottlenecks)}: Avoid using the same communication pattern across all processes. For a given communication pattern, following one order may result in severe contention and degraded performance, while a different ordering might alleviate these issues.
+
+Consider a situation where every process needs to communicate with every other process. This is illustrated in Table~\ref{tab:communication}.
+
+\begin{table}[H]
+    \centering
+    \begin{tabular}{|c|c|c|c|c|c|}
+        \hline
+        Process & A & B & C & D & E \\
+        \hline
+        A & - & 2 & 3 & 4 & 5 \\
+        B & 1 & - & 3 & 4 & 5 \\
+        C & 1 & 2 & - & 4 & 5 \\
+        D & 1 & 2 & 3 & - & 5 \\
+        E & 1 & 2 & 3 & 4 & - \\
+        \hline
+    \end{tabular}
+    \caption{Communication Pattern}
+    \label{tab:communication}
+\end{table}
+
+In this example, assume that communication proceeds over discrete time steps $t$. At each time step $t$, each processor with ID $i$ attempts to communicate with processor $t$ if $t \ne i$.
+
+For instance, at $t = 0$:
+\begin{itemize}
+    \item Processor A ($id = 0$) does not communicate, since $t = id$.
+    \item Processor B ($id = 1$) communicates with processor A.
+    \item Processor C communicates with processor A.
+    \item Similarly, processors D and E also communicate with processor A.
+\end{itemize}
+
+At $t = 1$:
+\begin{itemize}
+    \item Processor A communicates with B.
+    \item Processor B remains idle.
+    \item Processor C communicates with B.
+    \item Processors D and E also communicate with B.
+\end{itemize}
+
+Observe the pattern: at time $t$, all processes except the one with $id = t$ attempt to communicate with processor $t$. This results in a serious communication bottleneck—one processor becomes the hotspot and is overwhelmed with incoming messages. Even at the hardware level, switches and network links typically support only one transmission at a time, further compounding the issue.
+
+Now, consider scaling this to 1000 processes. At some time step $t$, 999 processes will attempt to send messages to a single process, creating a massive bottleneck.
+
+\textbf{Solution:} Design an algorithm where each process follows a distinct communication schedule, such that no single process becomes the target of all communications at any given time. This strategy is called \textbf{minimizing contention and hotspots}. It avoids synchronized communication patterns that lead to bottlenecks and ensures more balanced use of the network.
+
+\subsubsection{Overlapping computations with interactions}
+
+One of the key techniques to improve performance in parallel programs is \textbf{overlapping computations with interactions}. The idea is to split the computations into two categories: 
+\begin{enumerate}
+    \item Computations that depend on communicated data (Type 1).
+    \item Computations that do \emph{not} depend on communicated data (Type 2).
+\end{enumerate}
+
+While waiting for communication required for Type 1 computations to complete, a process can proceed with Type 2 computations that are independent of the incoming data. This approach can significantly reduce idle time by ensuring useful work is being done during communication delays.
+
+This strategy is especially effective on the \textit{receiver side}, where computations that do not depend on the received data can be scheduled during the communication phase. In other words, communication is being \textit{hidden} behind computation, thereby increasing efficiency.
+
+\subsubsection{Replicating data or computations}
+
+Another technique to reduce communication overhead is \textbf{replicating data or computations}. This method balances the additional cost of computation or storage against the gain from avoiding expensive communication.
+
+Consider two processes, Process 0 and Process 1. Suppose Process 0 computes a matrix $A$ using the outer product of two vectors $a$ and $b$, and then sends part of the matrix $A$ to Process 1. After receiving it, Process 1 performs its computations.
+
+Instead, an alternative strategy is to replicate vectors $a$ and $b$ to Process 1. Now, both processes can independently compute matrix $A$, after which they operate on their respective portions. This significantly reduces communication cost, since transmitting vectors $a$ and $b$ (of size $n$) is much cheaper than sending portions of matrix $A$ (of size $n \times n$), assuming $n$ is large.
+
+Although this increases the computational burden (both processes now compute $A$ independently), the gain in communication efficiency often outweighs the extra computation. This technique is particularly useful in high-performance settings where communication costs dominate.
+
+Ultimately, the decision to replicate data or computations depends on the trade-off between communication and computation costs, and it should be made based on profiling and performance analysis.
+
+\subsection{Mapping}
+
+Mapping refers to assigning processes to specific processors — essentially deciding which process runs on which processor.
+
+\begin{itemize}
+    \item \textbf{Network topology and communication pattern: } Mapping can depend heavily on the network topology and the communication pattern among processes. An intelligent mapping of the communication pattern to the network topology can significantly impact the performance of the parallel program.
+
+    For example, consider a 2D mesh network topology where processes are arranged in a 2D grid and each process communicates with its neighboring processes. In such a case, we prefer a \textit{natural mapping} — that is, mapping processes that communicate with each other to processors that are physically close to one another. This minimizes communication overhead by reducing the distance over which data must travel, leading to faster communications.
+
+    \item \textbf{Heterogeneous systems: } Mapping also depends on processor speeds, especially in heterogeneous systems, where processors may have different computational capabilities. In homogeneous systems, all processors have the same speed and uniform communication cost.
+
+    In contrast, in heterogeneous systems, both computation speeds and communication costs vary across processors. Thus, mapping strategies must consider these variations. 
+
+    For example, consider a system with two processors, A and B, where A is faster than B. If the communication cost between A and B is lower than the computation time required by B, it is better to assign the task originally intended for B to A. This is because communication in this case is cheaper than letting the slower processor handle the computation. As a rule, heavy compute tasks should be mapped to faster processors, while lighter tasks can be assigned to slower processors.
+\end{itemize}
+
+All data and task parallel strategies generally follow \textit{static mapping}, i.e., the mapping of tasks to processors is done at the beginning of the program and remains constant throughout the execution. 
+
+However, in some cases, \textit{dynamic mapping} is employed, where the mapping is performed at runtime. This is useful in scenarios where the load on processors is non-uniform and may vary over time. In such situations, dynamic mapping is handled by a master processor, which allocates tasks based on the current load on each processor.
+
+The idea is that a global memory or a managing process holds a pool of tasks. The master processor distributes some tasks initially to all the worker processors. Once a processor completes its assigned tasks, it requests more work from the coordinator or master. This technique is referred to as \textbf{self-scheduling} or \textbf{work stealing}, where tasks are scheduled dynamically based on processor load. 
+
+Here, the tasks are not statically bound to specific processors; instead, the processors dynamically determine which tasks to execute next. As a result, in heterogeneous systems, faster processors can finish their workload sooner and ``steal'' additional work from slower processors. This helps balance the load more effectively and improves overall performance.
+
+To summarize, the various steps in parallel program execution are shown in Table~\ref{tab:summary}.
+
+\begin{table}[H]
+    \centering
+    \renewcommand{\arraystretch}{1.4}
+    \begin{tabular}{|c|c|p{0.55\textwidth}|}
+        \hline
+        \textbf{Step} & \textbf{Architecture-Dependent?} & \textbf{Description} \\
+        \hline
+        \textbf{Decomposition} & Mostly no & Identifying parallel tasks with a high potential for concurrency without excessive overhead. \\
+        \hline
+        \textbf{Assignment} & Mostly no & Balancing the workload and reducing communication volume by assigning tasks to processors efficiently. \\
+        \hline
+        \textbf{Orchestration} & Yes & Minimizing non-inherent communication through data locality; reducing communication and synchronization costs; managing execution while satisfying task dependencies; avoiding serialization at shared resources. \\
+        \hline
+        \textbf{Mapping} & Yes & Assigning related processes to the same processor if necessary; leveraging network topology to reduce communication overhead by efficiently mapping processes to processors. \\
+        \hline
+    \end{tabular}
+    \caption{Summary of Parallel Program Execution Steps}
+    \label{tab:summary}
+\end{table}
+
+As seen in Table~\ref{tab:summary}, the \textit{Decomposition} and \textit{Assignment} steps focus on identifying independent tasks and distributing them evenly. Once the tasks and communication patterns are established, the \textit{Orchestration} step aims to minimize communication overhead, while the \textit{Mapping} step maps tasks to processors in a way that reduces runtime communication cost.
+
+The \textit{Orchestration} and \textit{Mapping} steps are architecture-dependent, as they rely on the system's network topology and communication characteristics. On the other hand, \textit{Decomposition} and \textit{Assignment} are mostly architecture-independent and are typically handled at the programming level.
+
+
+
+\subsection{Example}
+
+Given a 2D array of float values, we wish to repeatedly average each element with its immediate neighbours until the difference between two iterations is less than a specified tolerance value. Consider a 2D domain discretized into a grid of points. We initialize each grid point with some value, which is then updated iteratively over time.
+
+This is commonly encountered in problems like solving the heat equation, where heat diffuses over a 2D plate. The grid points represent the temperature at different positions on the plate, and averaging simulates how the heat spreads. We are interested in studying how these temperatures evolve over time.
+
+The pseudocode for the averaging process is shown in Listing~\ref{lst:avg-parallel}.
+
+\begin{lstlisting}[style=cppstyle,caption={Parallel Program for Averaging},label={lst:avg-parallel},captionpos=b]
+do {
+    diff = 0.0;
+    for (i = 0; i < n; i++)
+        for (j = 0; j < n; j++) {
+            temp = A[i][j];
+            A[i][j] = average(neighbours);
+            diff += abs(A[i][j] - temp);
+        }
+} while (diff > tolerance);
+\end{lstlisting}
+
+Consider Figure~\ref{fig:grid}, which illustrates the layout of grid points and the neighbours for a typical interior point.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.6\textwidth]{images/04-programming-principles/grid.png}
+    \caption{Grid points and their neighbours}
+    \label{fig:grid}
+\end{figure}
+
+In each iteration, we sweep through all grid points, update the value at each point by averaging the values of its four (or more) immediate neighbours, and accumulate the absolute difference in the variable \texttt{diff}. We continue this process until \texttt{diff} falls below a given tolerance.
+
+There are two classical iterative methods for this problem:
+
+\begin{itemize}
+    \item \textbf{Jacobi Method:} Uses neighbour values from the previous time step. All grid points are updated simultaneously using an auxiliary array to store the new values.
+    
+    \item \textbf{Gauss-Seidel Method:} Uses the most recently available values — i.e., when updating a grid point, the already-updated values from the current iteration (lower index values) are used whenever possible. This usually converges faster but is inherently more sequential.
+\end{itemize}
+
+To parallelize this computation, we need to decompose the grid into sub-regions that can be processed independently by different threads or processes. Each task will be responsible for a subset of grid points. However, care must be taken to handle boundary conditions and ensure proper synchronization or communication between tasks when accessing neighbouring values.
+
+\begin{enumerate}
+    \item One way is to consider each element in parallel. A parallel process or a parallel thread for each of the elements, i.e., a concurrent task for each element update. This would require a maximum concurrency of $n^2$ tasks (for $n \times n$ elements in the grid). Practically, this is not feasible as the number of tasks is very large, and the overhead of creating and managing the tasks is very high. This many parallel threads is not practically possible, as for larger values of $n$, the number of threads required will be $n^2$. Thus, many threads would have to be mapped to the same processors and would require a lot of context switching between threads and processes, which can affect the performance.
+
+    \item Another way is to consider tasks for elements in the anti-diagonal. Note that values in a particular anti-diagonal depend on the values from the previous anti-diagonal but not among the elements within the same anti-diagonal. Now we consider a particular anti-diagonal—for some element in the anti-diagonal, using the Gauss-Seidel method, we require the values of the neighbours from the previous anti-diagonal at the latest time step and the value from the next anti-diagonal at the previous time step. This works out, since we are computing anti-diagonal by anti-diagonal, starting from the top-left corner and moving toward the bottom-right corner. Thus, the values of the neighbours are available from the previous anti-diagonal at the latest time step and the next anti-diagonal at the previous time step. Also, note that the values of the elements in the anti-diagonal are independent of each other and thus can be computed in parallel. This is as shown in the Figure~\ref{fig:anti-diag_examp}.
+\begin{figure}[ht]
+    \centering
+    \includegraphics[width=0.5\linewidth]{images/04-programming-principles/Examp_anti2.png}
+    \caption{Anti-diagonals}
+    \label{fig:anti-diag_examp}
+\end{figure}
+    \vspace{5pt}
+    Therefore, we can consider the tasks for the elements in the anti-diagonal and compute their values in parallel. This way, we can reduce the number of tasks to $2n - 1$ (for $n \times n$ elements in the grid). This is a better approach than the previous one, as the number of tasks is reduced and the tasks are independent of each other.
+
+    \vspace{5pt}
+    Note that for the diagonals at the ends, the number of elements will be smaller, and hence the parallelism will also be limited. This approach also incurs synchronization costs because the processes assigned to a particular diagonal cannot start executing until the earlier diagonals have finished executing. Thus, the parallelism is limited by the number of elements in the diagonal and the synchronization overhead.
+
+    \item What we follow is block distribution of the data. Consider Figure~\ref{fig:block}, which shows the block distribution of the data.
+    
+    \begin{figure}[H]
+        \centering
+        \includegraphics[width=0.6\textwidth]{images/04-programming-principles/block.png}
+        \caption{Block Distribution}
+        \label{fig:block}
+    \end{figure}
+    
+    In this approach, we divide the 2D grid across the rows. The first set of rows is assigned to P0, the second set to P1, and so on. Each processor will be responsible for updating the values of the elements in the rows assigned to it.
+
+    \vspace{5pt}
+    For the orchestration step, we need to identify the synchronization and communication requirements. The goal is to ensure correctness while minimizing communication and synchronization calls. The implementation details depend on the underlying programming/model architecture—whether it is based on a shared memory model or a message-passing model.
+\end{enumerate}
+
+
+\subsubsection{Shared Address Space / Shared Memory Model}
+
+Now we consider the Shared Address Space (SAS) version of the program, as shown in Listing~\ref{lst:shared}.
+
+\begin{lstlisting}[style=cppstyle, caption={Shared Address Space Version}, captionpos=b, label={lst:shared}]
+int n, nprocs; /* Matrix: (n+2) x (n+2) elements */
+float **A, diff = 0;
+LockDec(lock_diff);
+BarrierDec(barrier1);
+
+main()
+begin
+    read(n);           /* Read input parameter: matrix size */
+    read(nprocs);      /* Read number of processors */
+    
+    A = malloc(a 2-D array of (n+2) x (n+2) floats);
+    
+    Create(nprocs - 1, Solve, A);  /* Spawn nprocs - 1 processes */
+    
+    initialize(A);     /* Initialize the matrix A */
+    
+    Solve(A);          /* Main process also solves */
+    
+    Wait_for_End(nprocs - 1);  /* Wait for other processes to finish */
+end main
+\end{lstlisting}
+
+Note that we are using $(n+2)$ grid points to handle boundary conditions, but only \texttt{nprocs} processors. The array \texttt{A} is shared among all processes. The main process creates the other processes and then continues with solving. 
+
+Let us now look at the pseudocode for the \texttt{Solve} function.
+
+\begin{lstlisting}[style=cppstyle, caption={Solve Function}, captionpos=b, label={lst:solve}]
+procedure Solve(A)  /* Solve the equation system */
+float **A;
+begin
+    int i, j, pid, done = 0;
+    float temp;
+
+    mybegin = 1 + (n / nprocs) * pid;
+    myend   = mybegin + (n / nprocs);
+
+    while (!done) do  /* Outer loop over sweeps */
+        diff = 0;  /* Initialize difference to 0 */
+
+        Barrier(barrier1, nprocs);  /* Synchronize all processes */
+
+        for (i = mybegin; i < myend; i++) do  /* Sweep over grid */
+            for (j = 1; j <= n; j++) do
+                temp = A[i][j];  /* Save old value */
+                A[i][j] = 0.2 * (A[i][j] + A[i][j-1] + A[i-1][j] + A[i][j+1] + A[i+1][j]);  /* Compute average */
+                diff += abs(A[i][j] - temp);
+            end for
+        end for
+
+        if (diff / (n * n) < TOL) then
+            done = 1;
+    end while
+end procedure
+\end{lstlisting}
+
+
+
+Now, this particular function is executed by all the processes. But depending on the process ID, different processes will handle different parts of the grid. This approach is called the \textbf{Single Program Multiple Data (SPMD)} model. The same program is executed by all processes, but each works on a different portion of the data.
+
+The expressions 
+\[
+\texttt{mybegin} = 1 + \left(\frac{n}{\texttt{nprocs}}\right) \cdot \texttt{pid}, \quad \texttt{myend} = \texttt{mybegin} + \left(\frac{n}{\texttt{nprocs}}\right)
+\]
+determine the starting and ending rows of the grid that each process is responsible for. These are calculated using the process ID.
+
+All the processes now enter the \texttt{while} loop. The matrix \texttt{A} and the variable \texttt{diff} are shared by all processes, making them global. At the beginning of each iteration, all processes synchronize using a \texttt{barrier}, as shown in the code.
+
+Each process then executes the loop that updates a subset of the grid. Although every process runs the same code, they work on different rows depending on their \texttt{pid}. The elements in the grid are updated by computing an average, and the difference between the new and old values is added to \texttt{diff}.
+
+Since \texttt{diff} is a shared variable, it gets updated by all the processes. At the end of the iteration, it is compared with a predefined tolerance to determine whether the loop should terminate.
+
+This was just an overview of the program. To understand the benefits of parallel computing, it's important to appreciate synchronization primitives like the \texttt{barrier}.
+
+A \texttt{barrier} is a synchronization point. When a process reaches a barrier, it waits there until all other processes have reached the same point. Only after that can any of the processes proceed. In the program above, this ensures that all processes finish their computation for one iteration before moving to the next. Without this, some processes might start the next iteration using stale values from neighboring processes that haven’t finished updating their part of the grid.
+
+\begin{note}
+    The matrix \texttt{A} is a global variable and is shared among all processes. During execution, each process updates its portion of the matrix. However, issues can arise at the boundaries between two adjacent processors.
+
+    For example, if a process updates a boundary element before its neighboring process has finished updating its own value, inconsistent or stale values might be used. This can lead to incorrect results.
+
+    One way to avoid this problem, especially in the Jacobi method, is to use a temporary array local to each process. This temporary array holds the updated values for the current iteration based on the global matrix values from the previous step. Once all processes have completed their local updates (ensured via a \texttt{barrier} call), the temporary arrays are copied back into the shared matrix \texttt{A}, and the next iteration begins.
+
+    This ensures that all updates, especially at the boundaries, are synchronized. In our current discussion, we are ignoring this issue for simplicity and assuming that such synchronization is handled internally.
+\end{note}
+After solving the matrix \texttt{A}, the code in Listing~\ref{lst:shared} uses a \texttt{Wait\_for\_End} call. This makes the main process wait until all the other processes have finished. It can be implemented using an \textit{all-to-one} communication pattern, where each worker process sends a message to the main process to signal completion.
+
+Note that the variable \texttt{diff} is a global (shared) variable. Since all processes read and write to it, it can lead to incorrect or garbage values due to race conditions. A race condition happens when multiple processes access and update a shared variable at the same time, leading to unpredictable results. This often arises because of context switching at the assembly level.
+
+To solve this, we use \textbf{locks}. A lock is a mechanism that ensures only one process can access a shared resource at a time. When a process wants to update the shared variable, it first locks it, then accesses and modifies it, and finally unlocks it. This ensures exclusive access.
+
+In computer science, a \textbf{lock} or \textbf{mutex} (short for mutual exclusion) is a synchronization primitive. It ensures that only one thread or process can acquire the lock at any given time. All other threads trying to acquire the lock are blocked until the lock is released. This ensures that shared resources are protected and accessed safely.
+
+This concept is called \textbf{mutual exclusion} — processes exclude each other, allowing only one to enter the critical section (the part of the code accessing the shared variable). In our case, both \texttt{diff} and the matrix \texttt{A} are shared variables. So, care must also be taken when processes update boundary elements of the matrix. Those elements may be read and written by neighboring processes at the same time.
+
+To avoid this, locks can also be used while updating matrix elements at the boundaries. However, another common and more efficient approach is to use a temporary matrix that is local to each process. Each process computes new values into its local matrix, based on the previous values in the global matrix. After all processes finish (synchronized using a \texttt{barrier}), they copy their local results into the global matrix. This approach is called \textbf{double buffering}.
+
+Locks, while helpful, are expensive. If each grid point update needs to acquire a lock (especially for \texttt{diff}), it introduces a lot of waiting. Every process will have to wait for others to release the lock before updating \texttt{diff}. This adds overhead and reduces performance.
+
+But here’s an observation: we only need \texttt{diff} at the end of each iteration — to check convergence. So, instead of updating the global \texttt{diff} every time, each process can maintain a \texttt{mydiff} variable locally. At the end of the iteration, all local \texttt{mydiff} values are added together to get the global \texttt{diff}. This is called a \textbf{reduction operation}. It significantly reduces locking overhead.
+
+Previously, locks were required for each of the $\mathcal{O}(n^2)$ grid updates. Now, with local diffs and a single reduction step, we reduce the locking overhead to $\mathcal{O}(p)$, where $p$ is the number of processes — a huge improvement!
+
+The updated \texttt{Solve} function with this idea is shown in Listing~\ref{lst:solve2}.
+
+\begin{lstlisting}[style=cppstyle, caption={Updated Solve Function}, captionpos=b, label={lst:solve2}]
+procedure Solve(A)  /* Solve the equation system */
+float **A;
+begin
+    int i, j, pid, done = 0;
+    float mydiff, temp;
+
+    mybegin = 1 + (n / nprocs) * pid;
+    myend   = mybegin + (n / nprocs);
+
+    while (!done) do  /* Outer loop over sweeps */
+        mydiff = diff = 0;  /* Initialize differences */
+
+        Barrier(barrier1, nprocs);  /* Synchronize before sweep */
+
+        for (i = mybegin; i < myend; i++) do  /* Grid sweep */
+            for (j = 1; j <= n; j++) do
+                temp = A[i][j];  /* Save old value */
+                A[i][j] = 0.2 * (A[i][j] + A[i][j-1] + A[i-1][j] + A[i][j+1] + A[i+1][j]);
+                mydiff += abs(A[i][j] - temp);
+            end for
+        end for
+
+        lock(diff-lock);
+            diff += mydiff;  /* Accumulate local diff to global diff */
+        unlock(diff-lock);
+
+        Barrier(barrier1, nprocs);  /* Synchronize before checking */
+
+        if (diff / (n * n) < TOL) then
+            done = 1;  /* Check convergence */
+        
+        Barrier(barrier1, nprocs);  /* Final barrier before next sweep */
+    end while
+end procedure
+\end{lstlisting}
+Note that in the updated pseudocode, a new local variable \texttt{mydiff} is introduced for each process. This variable is updated independently by each process during the iteration. At the end of the iteration, all local \texttt{mydiff} values are added together to get the global \texttt{diff} value, using the locking mechanism as shown in Listing~\ref{lst:solve2}.
+
+The statements \texttt{lock(diff-lock)} and \texttt{unlock(diff-lock)} are used to acquire and release the lock on the shared \texttt{diff} variable. This reduces the contention for the lock, since it is needed only once per process per iteration, not for every grid point update.
+
+A \texttt{barrier} call is placed after the accumulation step. This ensures that all processes have completed their computations and updated the global \texttt{diff} before any process checks the termination condition. Without this synchronization, some processes might check the condition before \texttt{diff} is fully updated, leading to incorrect results.
+
+Another \texttt{barrier} is placed right after the termination condition check. This is important because if the condition is not met, one process might enter the next iteration and set \texttt{diff = 0} too early. Meanwhile, another process still evaluating the condition might see this incorrect zero value, which would be wrong. The second barrier ensures that all processes finish checking the correct value of \texttt{diff} before any of them proceed to the next iteration.
+
+The assignment \texttt{done = 1} is done redundantly by all processes once convergence is reached. This is acceptable because the statement is identical to what appears in a sequential program.
+
+This brings us to an important point. One of the advantages of shared memory programming is that the code structure remains close to the sequential version. Parallelism is introduced simply by adding constructs like \texttt{locks} and \texttt{barriers}. This makes shared memory programs easier to write and debug compared to message passing programs, where the entire structure is different and processes need to explicitly communicate using send and receive operations.
+
+
+\subsubsection{Message Passing Version}
+
+In the message passing model, we cannot assume that matrix \texttt{A} is a global shared array accessible to all processes. There is no concept of shared variables here. Each process must maintain its own local part of the matrix.
+
+If a process needs values that were updated by another process, it must explicitly receive them through message passing. So, data has to be sent between processes.
+
+We use \textit{domain decomposition} to divide the 2D domain among different processes. Each process follows the \textit{owner computes} rule, meaning the process responsible for a subdomain also computes values in that region.
+
+Since there is no global data structure, each process maintains local data structures. This increases the need for communication. To handle this, we introduce something called \textbf{ghost rows}.
+
+Ghost rows are explained in Figure~\ref{fig:ghost}.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.6\textwidth]{images/04-programming-principles/ghost.png}
+    \caption{Ghost Rows}
+    \label{fig:ghost}
+\end{figure}
+
+In this figure~\ref{fig:ghost}, the 2D grid is divided among 4 processes, just like in the shared memory model. Each process is responsible for updating values in its assigned rows.
+
+But unlike the shared memory model, each process now has its own local array to store these rows. In addition to this, each process has extra rows called \textbf{ghost rows}, as shown in the figure.
+
+These ghost rows are used to store boundary values received from neighboring processes. For example:
+\begin{itemize}
+    \item Process 0 has a ghost row at the bottom to store the top boundary row from Process 1.
+    \item Process 1 has a ghost row at the top for Process 0 and at the bottom for Process 2.
+    \item And so on for the other processes.
+\end{itemize}
+
+Ghost rows are not updated by the process that holds them. Instead, they are updated by the neighboring processes that own the actual data. The purpose of ghost rows is to help compute local values at the boundaries using up-to-date data from neighbors.
+
+Ghost rows are also called \textit{halo rows}, \textit{halo regions}, or \textit{ghost zone regions}.
+
+Once each process receives the required ghost row data from its neighbors, it can simply perform local (sequential) computation using its local array.
+
+Now consider the message passing version of the program shown in Listing~\ref{lst:mpi}.
+
+\begin{lstlisting}[style=cppstyle,caption={Message Passing Version - Main Function},captionpos=b,label={lst:mpi}]
+int n, nprocs; /* matrix: (n+2) x (n+2) elements */
+float **myA;
+
+main()
+begin
+    read(n);           /* read input parameter: matrix size */
+    read(nprocs);      /* read number of processes */
+    A = malloc(a 2-D array of (n+2) x (n+2) doubles);
+    Create(nprocs-1, Solve, A);
+    initialize(A);     /* initialize the matrix A somehow */
+    Solve(A);
+    Wait_for_End(nprocs-1);
+end main
+\end{lstlisting}
+
+
+Now consider the \texttt{Solve} function for the message passing version, shown in Listing~\ref{lst:solve3}, which includes array allocation and ghost row communication.
+
+\begin{lstlisting}[style=cppstyle,caption={MPI - Solve Function},captionpos=b,label={lst:solve3}]
+procedure Solve(A) /* solve the equation system */
+    float **A; /* A is a (n+2)-by-(n+2) array
+begin
+    int i, j, pid, done = 0;
+    float mydiff, temp;
+    myend = (n / nprocs);
+    myA = malloc(array of (n / nprocs) x (n) floats);
+    intialize(myA); /* Intialization myA locally*/
+    
+    while (!done) do /* outermost loop over sweeps */
+        mydiff = 0; /* initialize local difference to 0 */
+
+        if (pid != 0) then
+            SEND(&myA[1,0], n * sizeof(float), (pid - 1), row);
+        if (pid != nprocs - 1) then
+            SEND(&myA[myend,0], n * sizeof(float), (pid + 1), row);
+        if (pid != 0) then
+            RECEIVE(&myA[0,0], n * sizeof(float), (pid - 1), row);
+        if (pid != nprocs - 1) then
+            RECEIVE(&myA[myend + 1,0], n * sizeof(float), (pid + 1), row);
+
+        for (i = 1 to myend) do
+            for (j = 1 to n) do
+                temp = A[i,j]; /* save old value */
+                A[i,j] = 0.2 * (A[i,j] + A[i,j-1] + A[i-1,j] + A[i,j+1] + A[i+1,j]); /* compute average */
+                mydiff += abs(A[i,j] - temp);
+            end for
+        end for
+
+        if (pid != 0) then
+            SEND(mydiff, sizeof(float), 0, DIFF);
+            RECEIVE(done, sizeof(int), 0, DONE);
+        else
+            for k = 1 to nprocs - 1 do
+                RECEIVE(tempdiff, sizeof(float), k, DIFF);
+                mydiff += tempdiff;
+            end for
+            if (mydiff / (n * n) < TOL) then done = 1;
+            for k = 1 to nprocs - 1 do
+                SEND(done, sizeof(int), k, DONE);
+            end for
+    end while
+end procedure
+\end{lstlisting}
+
+In Listing~\ref{lst:solve3}, \texttt{myA} is the local array for each process. It stores the values of the grid elements corresponding to the domain allocated to the process—some subset of rows and all columns.
+
+There are multiple ways to initialize these arrays: one option is to have each process read from a file; another is to let one process initialize the entire matrix and then distribute chunks to the others. For simplicity, we assume the processes are somehow able to initialize their local matrices.
+
+Inside the \texttt{while} loop, each process maintains a local \texttt{mydiff} variable (note: no shared memory, so each process computes this separately).
+
+At the start of each iteration, every process exchanges boundary rows with its neighboring processes:
+\begin{itemize}
+    \item If \texttt{pid} $\neq$ 0, the process sends its top row to \texttt{pid - 1}.
+    \item If \texttt{pid} $\neq$ \texttt{nprocs - 1}, it sends its bottom row to \texttt{pid + 1}.
+    \item Then, it receives the boundary rows from its neighbors and stores them in its \textbf{ghost rows}.
+\end{itemize}
+
+The ghost rows allow a process to compute its inner grid points using up-to-date boundary values received from neighbors. These ghost rows are only used for reading during the computation and are updated only via explicit communication (not by the owning process).
+
+Once the ghost rows are updated, each process updates its portion of the grid just like in the sequential version. It also calculates its local difference \texttt{mydiff} during the update.
+
+After computation:
+\begin{itemize}
+    \item Non-zero processes send their \texttt{mydiff} to process 0.
+    \item Process 0 receives all \texttt{mydiff} values, aggregates them into a global \texttt{diff}, and checks the convergence condition.
+    \item If convergence is met, it sends a \texttt{done} signal to all other processes.
+    \item All processes exit the loop when \texttt{done = 1}.
+\end{itemize}
+
+This is how the message passing version of the program works using MPI-style pseudocode.
+
+
+\subsection{Notes on Message Passing Version}
+
+\begin{itemize}
+    \item In the shared memory model, although there's no explicit communication, when one process writes to a variable and another reads it, this can still be seen as a form of communication. However, it is \textbf{receiver-initiated}, meaning the communication completes when the receiving process accesses the variable.
+
+    \item In contrast, in the message passing model, communication is \textbf{sender-initiated}. A process must explicitly send data to another process using message-passing primitives like \texttt{SEND} and \texttt{RECEIVE}.
+
+    \item Synchronization in the message passing model is \textbf{implicit}. Unlike in the shared memory model where synchronization is often done using explicit barriers, here it happens through communication operations. For instance, a \texttt{SEND} and \texttt{RECEIVE} pair naturally synchronizes two processes.
+
+    \item This brings up a critical question: \textbf{can deadlocks occur in MPI communication?} Yes, they can. A deadlock may happen if all processes are stuck waiting for others to send data while none are sending anything.
+
+    For example:
+    \begin{itemize}
+        \item All processes issue a \texttt{RECEIVE} before any \texttt{SEND}. Since no data is being sent, all processes block and wait indefinitely.
+        \item Alternatively, all processes issue a blocking \texttt{SEND} that only completes when the data is received. But since no process is yet ready to receive, all \texttt{SEND}s block, leading again to a deadlock.
+    \end{itemize}
+
+    \item To avoid such situations, we can use \textbf{non-blocking communication} or design the program so that at least one process starts with a \texttt{SEND} and another with a \texttt{RECEIVE}.
+
+    \item Such communication is called \textbf{synchronous communication}, where the \texttt{SEND} completes only after the matching \texttt{RECEIVE} starts. This ensures synchronization between processes.
+
+    \item Communication is performed in entire rows at the beginning of each iteration — not point-by-point. This means an entire row is sent in one go instead of sending one grid point at a time, which is more efficient.
+
+    \item Observe the communication pattern where each process sends its \texttt{mydiff} value to process 0, which aggregates all values to compute the global difference. This is an \textbf{All-to-One communication pattern}, known as a \textbf{reduction}.
+
+    \item Reduction is a common pattern in parallel programming. Many parallel libraries provide built-in support for such operations. In this case, we add the local \texttt{mydiff} values using a reduction operation.
+
+    \item After computing the global difference, the master process (process 0) broadcasts the \texttt{done} signal to all other processes. This is a \textbf{One-to-All communication}, also known as a \textbf{broadcast}.
+
+    \item The original code using \texttt{SEND} and \texttt{RECEIVE} can be simplified using \texttt{REDUCE} and \texttt{BROADCAST} operations, as shown below:
+
+\begin{lstlisting}[style=cppstyle]
+/* Communicate local diff values and determine if done,
+   using reduction and broadcast */
+REDUCE(0, mydiff, sizeof(float), ADD);
+if (pid == 0) then
+    if (mydiff / (n * n) < TOL) then
+        done = 1;
+    endif
+    BROADCAST(0, done, sizeof(int), DONE);
+\end{lstlisting}
+
+    \item The \texttt{REDUCE} operation collects the \texttt{mydiff} values from all processes at process 0 using an \texttt{ADD} operator to compute the global difference. Other operators like \texttt{MAX}, \texttt{MIN}, etc., can also be used depending on the need.
+
+    \item After checking the termination condition, the master process uses \texttt{BROADCAST} to send the \texttt{done} signal to all other processes. This makes the communication more concise and efficient.
+\end{itemize}
+
+
+\subsection{Send and Receive Alternatives}
+
+Recall that in the message-passing version, we used the \texttt{SEND} and \texttt{RECEIVE} operations to communicate data between processes. However, it may happen that the \texttt{SEND} operation causes the sending process to wait until the corresponding receiving process initiates its \texttt{RECEIVE} operation, and vice versa. This mutual waiting results in synchronous communication, where both sender and receiver are blocked until the message transfer is complete.
+
+To avoid this blocking behavior, asynchronous communication can be used. Many MPI libraries support asynchronous \texttt{SEND} and \texttt{RECEIVE} operations, where a process does not need to wait for the corresponding operation on the other process to begin. In an asynchronous \texttt{SEND}, the sender proceeds without waiting for the receiver to initiate the \texttt{RECEIVE}. Similarly, in an asynchronous \texttt{RECEIVE}, the receiver does not block waiting for the sender to begin transmission.
+
+Asynchronous operations can be further categorized into \textbf{blocking asynchronous} and \textbf{non-blocking asynchronous} variants. These will be discussed in detail in the MPI section.
+
+\subsection{Summary}
+
+\begin{itemize}
+    \item \textbf{Shared Address Space (SAS)}: Shared and private data are explicitly separated. Communication occurs implicitly through shared memory access patterns. Synchronization is explicit, typically performed via atomic operations such as locks and barriers.
+    
+    \item \textbf{Message Passing}: There is no concept of shared memory; all data structures reside in local address spaces. Communication is explicit via \texttt{SEND} and \texttt{RECEIVE} operations. In the example discussed, synchronization is implicit—no explicit barrier is used—but explicit synchronization constructs also exist in message-passing models.
+    
+    \item While decomposition and assignment strategies were similar in both SAS and message-passing models, the key differences lie in orchestration and mapping. Table~\ref{tab:finsummary} summarizes the comparison:
+\end{itemize}
+
+\begin{table}[H]
+    \centering
+    \begin{tabular}{|p{0.5\textwidth}|c|c|}
+        \hline
+        & \textbf{Shared Address Space} & \textbf{Message Passing} \\
+        \hline
+        Explicit in global structure? & Yes & No \\
+        Communication                 & Implicit & Explicit \\
+        Synchronization               & Explicit & Implicit \\
+        Explicit replication of border rows? & No & Yes \\
+        \hline
+    \end{tabular}
+    \caption{Comparison between Shared Address Space and Message Passing Models}
+    \label{tab:finsummary}
+\end{table}
+For more details on parallelization principles refer to sections 3.1 and 3.5 in~\cite{kumar1994introduction} and sections 2.2 and 2.3 in~\cite{culler1998parallel} for example.

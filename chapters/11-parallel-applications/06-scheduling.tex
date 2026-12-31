@@ -1,0 +1,405 @@
+\section{Scheduling on Parallel Systems}
+There are two categories of scheduling problems:
+\begin{itemize}
+    \item \textbf{Job Scheduling:} A set of jobs arrives at a parallel system. The scheduler must choose an execution order of these jobs so as to minimize the total turnaround time.
+    \item \textbf{Application Scheduling:} The problem of mapping a single application's tasks to available resources in order to reduce total response time. In general, this is difficult for communication-intensive applications. However, for applications with independent tasks (also called \emph{pleasingly parallel applications}), some practical scheduling methods have been proposed.
+\end{itemize}
+
+\subsection{Job Scheduling}
+A parallel job is mapped to a subset of processors. The set of processors dedicated to a particular job is called a \emph{partition} of the machine. To increase utilization, parallel machines are typically partitioned into several non-overlapping partitions, each allocated to a different job running concurrently. This strategy is known as \emph{space slicing} or \emph{space partitioning}.
+
+Users submit their jobs to the machine's scheduler. Jobs are queued, and whenever the state of the machine changes (for example, the submission of a new job or the termination of a running job), the scheduler considers which job in the queue to allocate and to which processors.
+
+The overall goal is to \emph{pack jobs to processors} in order to increase processor utilization. However, due to the lack of knowledge about future job arrivals and their execution times, schedulers often rely on simple heuristics to make decisions at each scheduling event.
+
+\subsubsection{Variable Partitioning}
+A key difficulty is the uncertainty about future job arrivals and job terminations. Current scheduling decisions may negatively impact jobs that arrive later, leading to poor utilization. For example, consider a machine where a 64-node job is running, and the queue contains one 32-node job and one 128-node job. The scheduler's decision at this stage may block the larger job unnecessarily. This effect is illustrated in Figure~\ref{fig:variable-partitioning}.
+\begin{figure}[ht]
+    \centering
+    \includegraphics[width=0.75\linewidth]{images/11-parallel-applications/variableparti.png}
+    \caption{Examples of problems faced by Variable Partitioning}
+    \label{fig:variable-partitioning}
+\end{figure}
+\subsubsection{Scheduling Policies}
+The simplest scheduling policy is \textbf{First-Come-First-Served (FCFS)}. In this policy, if the machine's available capacity cannot accommodate the first job in the queue, the scheduler does not attempt to start any subsequent jobs. This ensures no starvation, since jobs are processed in the order of arrival. However, it often results in poor utilization because available processing power is wasted if the first job cannot run immediately.
+
+\paragraph{Backfilling.}  
+Backfilling improves utilization by allowing smaller jobs from the back of the queue to execute before larger jobs that arrived earlier. This requires job runtimes to be known in advance, usually specified as an upper bound by the user. Backfilling works by identifying holes in the two-dimensional allocation chart (processors vs. time) and moving smaller jobs forward to fill those holes. Refer figure~\ref{fig:backfilling}.
+\begin{figure}[ht]
+    \centering
+    \includegraphics[width=0.75\linewidth]{images/11-parallel-applications/backfilling.png}
+    \caption{Backfilling}
+    \label{fig:backfilling}
+\end{figure}
+There are two main types of backfilling:
+\begin{itemize}
+    \item \textbf{Aggressive (EASY) Backfilling:} Any job can be backfilled provided that doing so does not delay the first job in the queue. This depends only on the running jobs. However, jobs other than the first may be repeatedly delayed by newly arriving jobs.
+    \item \textbf{Conservative Backfilling:} Reservations are made for all queued jobs. Backfilling is allowed only if it does not delay \emph{any} previous job in the queue. In this case, starvation cannot occur at all.
+\end{itemize}
+
+Other backfilling variants include:
+\begin{enumerate}
+    \item \textbf{Order-based backfilling:} The queue may be scanned in order of estimated runtime or estimated slowdown. The slowdown is defined as
+    \[
+      \text{slowdown} = \frac{\text{wait\_time} + \text{running\_time}}{\text{running\_time}}.
+    \]
+    \item \textbf{Dynamic (slack-based) backfilling:} Previous reservations may be overruled if introducing a slight delay can significantly improve utilization. Each job in the queue is assigned a \emph{slack}, i.e., the maximum delay after its reservation. Important jobs are given little slack. Backfilling is then allowed only if the backfilled job does not delay any other job by more than that job's slack. For example, reservations may be enforced only for jobs whose expected slowdown exceeds a threshold.
+    \item \textbf{Multiple-queue backfilling:} Jobs are assigned to queues according to their expected execution time. Each queue is associated with a disjoint partition of the parallel system, and only jobs from that queue can be executed on its partition. This reduces the likelihood that short jobs get delayed behind long jobs.
+\end{enumerate}
+
+\subsubsection{LOS (Lookahead Optimizing Scheduler)}
+The Lookahead Optimizing Scheduler (LOS) examines all jobs in the queue to maximize utilization. Instead of simply scanning the queue in order and starting any job that is small enough not to violate prior reservations, LOS tries to find an optimal \emph{combination of jobs}. This is achieved using dynamic programming.  
+
+The result is a \emph{local optimum} rather than a global optimum, since the scheduler does not anticipate future job arrivals. A global optimum may require leaving processors idle in anticipation of such arrivals, which LOS does not do.
+
+\paragraph{Notations.}
+\begin{itemize}
+    \item $N$: Machine size (total number of processors).
+    \item $n$: Current free capacity of the machine.
+    \item $rj_i$: Running job number $i$.
+    \item $R$: The set of all running jobs.
+    \item $wj_i$: Waiting job number $i$.
+    \item $WQ$: The set of all waiting jobs.
+    \item $S$: The set of jobs selected for scheduling.
+\end{itemize}
+
+At time $t$, the scheduler is invoked. The machine is running jobs $R=\{rj_1, rj_2, \ldots, rj_r\}$, each with two attributes:
+\begin{itemize}
+    \item \textbf{size} (number of processors required),
+    \item \textbf{remaining time} (runtime left, denoted as \emph{rem}).
+\end{itemize}
+The machine's free capacity is
+\[
+n = N - \sum_{rj_i \in R} size(rj_i).
+\]
+
+The waiting jobs in the queue are $WQ=\{wj_1, wj_2, \ldots, wj_q\}$, each with two attributes:
+\begin{itemize}
+    \item \textbf{size} requirement,
+    \item \textbf{user's runtime estimate}.
+\end{itemize}
+
+The task is to select a subset $S \subseteq WQ$, such that the selected jobs maximize machine utilization. These jobs are then removed from the queue and started immediately. The selected job set $S$ must be \emph{safe}, i.e., it should not impose a risk of starvation for other jobs.
+
+\paragraph{Dynamic Programming Matrix $M$.}
+We define a matrix 
+\[
+M \in \mathbb{Z}^{(|WQ|+1)\times (n+1)},
+\] 
+where each entry $m_{ij}$ contains two fields:
+\begin{itemize}
+    \item \texttt{util} – the maximum achievable utilization when the free capacity is $j$ and only the first $i$ waiting jobs are considered.
+    \item \texttt{selected} – a boolean flag indicating whether $wj_i$ was chosen for execution at this state.
+\end{itemize}
+
+Here:
+\begin{itemize}
+    \item $i=0$ and $j=0$ rows/columns are initialized to zero.
+    \item The last cell, $m_{|WQ|,n}$, contains the maximal achievable utilization.
+\end{itemize}
+
+The matrix is filled left-to-right and top-to-bottom. For each job $wj_i$ and each capacity $j$, the scheduler decides whether including $wj_i$ improves utilization. If yes, $wj_i$ is marked as selected; otherwise, the value is inherited from the previous row.
+
+\begin{algorithm}[H]
+\caption{Constructing $M$ in LOS}
+\label{alg:conM}
+\begin{algorithmic}[1]
+\For{$j=0$ to $n$}
+    \State $m_{0,j}.\texttt{util} \gets 0$ \Comment{initialize top row}
+\EndFor
+\For{$i=1$ to $|WQ|$} \Comment{outer loop on rows (jobs)}
+    \State $m_{i,0}.\texttt{util} \gets 0$ \Comment{initialize first column}
+    \For{$j=1$ to $n$} \Comment{inner loop on columns (free capacity)}
+        \State $m_{i,j}.\texttt{util} \gets m_{i-1,j}.\texttt{util}$ \Comment{default: do not use $wj_i$}
+        \State $m_{i,j}.\texttt{selected} \gets \textbf{False}$
+        \If{$wj_i.\texttt{size} \leq j$} \Comment{job fits in current capacity}
+            \State $util' \gets m_{i-1, j - wj_i.\texttt{size}}.\texttt{util} + wj_i.\texttt{size}$
+            \If{$util' > m_{i-1,j}.\texttt{util}$} \Comment{improves utilization}
+                \State $m_{i,j}.\texttt{util} \gets util'$
+                \State $m_{i,j}.\texttt{selected} \gets \textbf{True}$
+            \EndIf
+        \EndIf
+    \EndFor
+\EndFor
+\end{algorithmic}
+\end{algorithm}
+
+Consider the following example:  
+A machine of size $N=10$. At $t=25$, the machine runs $rj_1$ with size $5$ and $\text{rem}=3$. The machine's free capacity is therefore $n=5$. The set of waiting jobs and the resulting $M$ are shown in Table~\ref{tab:MatrixM}. The \emph{selected} flag is denoted by $\leftarrow$ if it is set, and by $\uparrow$ if it is cleared. 
+
+\begin{table}[H]
+    \centering
+    \renewcommand{\arraystretch}{1.2} % better row spacing
+    \begin{tabular}{|c|c|c|c|c|c|c|}
+         \hline
+         $i$ (size) & $j=0$ & $j=1$ & $j=2$ & $j=3$ & $j=4$ & $j=5$ \\
+         \hline
+         0 ($\varnothing$) & 0 & 0 & 0 & 0 & 0 & 0 \\
+         1 (7) & 0 & 0$\uparrow$ & 0$\uparrow$ & 0$\uparrow$ & 0$\uparrow$ & 0$\uparrow$ \\
+         2 (3) & 0 & 0$\uparrow$ & 0$\uparrow$ & 3$\leftarrow$ & 3$\leftarrow$ & 3$\leftarrow$ \\
+         3 (1) & 0 & 1$\leftarrow$ & 1$\leftarrow$ & 3$\uparrow$ & 4$\leftarrow$ & 4$\leftarrow$ \\
+         4 (2) & 0 & 1$\uparrow$ & 2$\leftarrow$ & 3$\uparrow$ & 4$\uparrow$ & 5$\leftarrow$ \\
+         5 (2) & 0 & 1$\uparrow$ & 2$\uparrow$ & 3$\uparrow$ & 4$\uparrow$ & 5$\uparrow$ \\
+         \hline
+    \end{tabular}
+    \caption{Resulting matrix $M$ for the example. 
+    The symbol $\leftarrow$ denotes a selected job, 
+    while $\uparrow$ indicates that the job is not selected.}
+    \label{tab:MatrixM}
+\end{table}
+
+
+Job $1$ requires $7$ processors. Since this does not fit into the available $5$, the utilization is $0$ and the \emph{selected} flag is false for the entire row.  
+
+For Job $2$, when $3$ or more processors are considered, it can be selected and the utilization becomes $3$.  
+
+For Job $3$, when only $1$ or $2$ processors are available, it is selected with utilization $1$. At $j=3$, it is better to select Job $2$ instead, so the utilization remains $3$. With $4$ or more processors, Jobs $2$ and $3$ can be selected together, yielding utilization $4$.  
+
+For Job $4$, when $2$ processors are available, it is selected and utilization becomes $2$ (which is better than using Job $3$ with utilization $1$). At $j=5$, Job $4$ can be combined with Job $2$, yielding utilization $5$.  
+
+Job $5$ does not contribute to increasing utilization and is therefore never selected.  
+
+Thus, the maximum utilization is $5$. Note that conventional backfilling would have selected Jobs $2$ and $3$, resulting in utilization $4$.  
+
+\textbf{Constructing $S$:} Starting at the last computed cell, $S$ is constructed by following the boolean flags backwards. Jobs marked as \emph{selected} are added to $S$.  
+
+\begin{algorithm}[H]
+\caption{Constructing $S$}
+\label{alg:conS}
+\begin{algorithmic}[1]
+\State $S \gets \{\}$ \Comment{initially empty}
+\State $i \gets |WQ|$ \Comment{start from the last job}
+\State $j \gets n$
+\While{$i>0$ and $j>0$} \Comment{continue until reaching the edges}
+    \If{$m_{i,j}.\text{selected} = \text{True}$}
+        \State $S \gets S \cup \{wj_i\}$ \Comment{add this job to $S$}
+        \State $j \gets j - wj_i.\text{size}$ \Comment{move left by the job size}
+    \EndIf
+    \State $i \gets i-1$
+\EndWhile
+\end{algorithmic}
+\end{algorithm}
+
+An example for scheduling $wj_2$ and $wj_4$ is shown in Figure~\ref{fig:sched12}. Algorithm~\ref{alg:conM} has the drawback that it might starve large jobs. In this example, the first queued job requires $7$ processors. Since it cannot start at time $t$, $wj_2$ and $wj_4$ are started instead. After $3$ time units, $rj_1$ releases its processors; however, processors are not available for $wj_1$ because $wj_2$ and $wj_4$ are occupying them. This situation can persist, leading to starvation.  
+\begin{figure}[ht]
+    \centering
+    \includegraphics[width=0.75\linewidth]{images/11-parallel-applications/schedwj12.png}
+    \caption{Scheduling $wj_2$ and $wj_4$ at $t=25$}
+    \label{fig:sched12}
+\end{figure}
+\textbf{Freedom from starvation:} The waiting time of the first queued job can be bounded. The algorithm first attempts to start $wj_1$. If $wj_1.\text{size} < n$, it is removed from the queue and started immediately. If not, the algorithm computes the \emph{shadow time}, i.e., the time at which $wj_1$ can begin execution. This is done by traversing the running job list until reaching a job $rj_s$ such that  
+\[
+wj_1.\text{size} < n + \sum_{i=1}^s rj_i.\text{size}.
+\]  
+The shadow time is given by $\text{shadow} = t + rj_s.\text{rem}$, and a reservation is made for $wj_1$ at this shadow time. In the example, $\text{shadow} = 28$.
+
+\subsubsection{Gang Scheduling}
+Gang scheduling refers to executing related threads or processes together on a machine using time sharing. 
+Time slices are created, and within a time slice, processors are allocated to jobs. 
+Jobs are then context-switched between time slices. 
+This approach leads to increased utilization. 
+An illustrative example is shown in Figure~\ref{fig:gangsched}.
+\begin{figure}
+    \centering
+    \includegraphics[width=0.5\linewidth]{images/11-parallel-applications/gangsched.png}
+    \caption{Gang Scheduling}
+    \label{fig:gangsched}
+\end{figure}
+\textbf{Multi-Programming Level:}  
+The scheduling cycle in gang scheduling is driven by a scheduling matrix, which is recomputed at every scheduling event (such as a job arrival or departure).  
+The process involves four main steps:  
+\begin{enumerate}
+    \item Clean Matrix
+    \item Compact Matrix
+    \item Schedule
+    \item Fill Matrix
+\end{enumerate}
+
+\begin{table}[ht]
+    \centering
+    \begin{tabular}{c|c|c|c|c|c|c|c|c|}
+         & $P_0$ & $P_1$ & $P_2$ & $P_3$ & $P_4$ & $P_5$ & $P_6$ & $P_7$\\
+         \hline
+        time-slice 0 & $J_1^0$ & $J_1^1$ & $J_1^2$ & $J_1^3$ & $J_1^4$ & $J_1^5$ & $J_1^6$ & $J_1^7$\\
+        \hline
+        time-slice 1 & $J_2^0$ & $J_2^1$ & $J_2^2$ & $J_2^3$ & $J_2^4$ & $J_2^5$ & $J_2^6$ & $J_2^7$\\
+        \hline
+        time-slice 2 & $J_3^0$ & $J_3^1$ & $J_3^2$ & $J_3^3$ & $J_4^0$ & $J_4^1$ & $J_5^0$ & $J_5^1$\\
+        \hline
+        time-slice 3 & $J_6^0$ & $J_6^1$ & $J_6^2$ & $J_6^3$ & $J_4^0$ & $J_4^1$ & $J_5^0$ & $J_5^1$\\
+        \hline
+    \end{tabular}
+\end{table}
+\paragraph{Clean Matrix:}  
+This step removes jobs that are not in their designated home row of the scheduling matrix.
+\begin{algorithm}[H]
+\caption{Clean Matrix}
+\begin{algorithmic}[1]
+\For{$i \gets$ first row to last row}
+    \ForAll{jobs in row $i$}
+        \If{row $i$ is not the home of the job}
+            \State remove the job
+        \EndIf
+    \EndFor
+\EndFor
+\end{algorithmic}
+\end{algorithm}
+
+\paragraph{Compact Matrix:}  
+This step shifts jobs to balance the matrix, ensuring better packing of jobs into rows.
+\begin{algorithm}[H]
+\caption{Compact Matrix}
+\begin{algorithmic}[1]
+\Repeat
+    \For{$i \gets$ least populated row to most populated row}
+        \For{$j \gets$ most populated row to least populated row}
+            \ForAll{jobs in row $i$}
+                \If{job can be moved to row $j$}
+                    \State move the job to row $j$
+                    \State \textbf{break}
+                \EndIf
+            \EndFor
+        \EndFor
+    \EndFor
+\Until{matrix does not change}
+\end{algorithmic}
+\end{algorithm}
+
+\paragraph{Schedule:}  
+Other jobs are scheduled according to a simple policy such as First-Come-First-Serve (FCFS).
+
+\paragraph{Fill Matrix:}  
+This step replicates jobs across multiple rows, provided they can be aligned in the same columns.
+\begin{algorithm}[H]
+\caption{Fill Matrix}
+\begin{algorithmic}[1]
+\Repeat
+    \For {each job in starting time order}
+        \For{all rows in the matrix}
+            \If{job can be replicated in the same columns}
+                \State replicate the job
+                \State \textbf{break}
+            \EndIf
+        \EndFor
+    \EndFor
+\Until{matrix does not change}
+\end{algorithmic}
+\end{algorithm}
+
+
+\subsection{Application Scheduling}
+In this scenario, the tasks of a job do not have dependencies, and a machine executes a single task at a time. 
+The collection of tasks and machines is known \emph{a priori}, and matching of tasks to machines is performed offline. 
+Estimates of execution time for each task on each machine are also assumed to be known. 
+The scheduling problem is represented by the \textbf{ETC} (Expected Time to Compute) matrix.  
+
+\begin{itemize}
+    \item $ETC(i,j)$: Estimated execution time of task $i$ on machine $j$.
+    \item $mat(j)$: Machine availability time for machine $j$, i.e., the earliest time at which $j$ has completed all tasks previously assigned to it.
+    \item $ct(i,j) = mat(j) + ETC(i,j)$: Completion time of task $i$ on machine $j$.
+\end{itemize}
+
+The objective is to find a schedule with minimum \textbf{makespan}, defined as:
+\[
+\text{Makespan} = \max_{i,j} \{ct(i,j)\}.
+\]
+
+Following are the scheduling heuristics:
+
+\begin{itemize}
+    \item \textbf{Opportunistic Load Balancing (OLB):} Assign the next task (in arbitrary order) to the next available machine, regardless of the task's $ETC$ on that machine.
+    
+    \item \textbf{User Directed Allocation (UDA):} Assign the next task (in arbitrary order) to the machine with the lowest $ETC$, regardless of machine availability.
+    
+    \item \textbf{Min-Min:}  
+    \begin{enumerate}
+        \item Start with a list of unmapped tasks $U$.
+        \item Determine the set of minimum completion times for all tasks in $U$.
+        \item Select the task with the \emph{minimum} of these minimum completion times, and assign it to the machine that provides this completion time.
+        \item Remove the mapped task from $U$ and repeat.
+    \end{enumerate}
+    Theme: Map as many tasks as possible to their first-choice machine. Since short jobs are mapped first, the percentage of tasks allocated to their preferred machine is high.
+    
+    \item \textbf{Max-Min:}  
+    \begin{enumerate}
+        \item Start with the unmapped task set $U$.
+        \item Determine the set of minimum completion times for all tasks in $U$.
+        \item Select the task with the \emph{maximum} of these minimum completion times, and assign it to the machine that provides this completion time.
+        \item Remove the mapped task from $U$ and repeat.
+    \end{enumerate}
+    This avoids starvation of long tasks. Long tasks are executed concurrently with short tasks, leading to better machine utilization.
+    
+    \item \textbf{Genetic Algorithm (GA):}  
+    \begin{algorithm}[H]
+    \caption{Genetic Algorithm for Application Scheduling}
+    \begin{algorithmic}[1]
+    \State Initial population generation (200 chromosomes, each representing a task-to-machine mapping).
+    \State Evaluation of fitness (based on makespan).
+    \While{stopping criterion not met}
+        \State Selection
+        \State Crossover
+        \State Mutation
+        \State Evaluation
+    \EndWhile
+    \end{algorithmic}
+    \end{algorithm}
+
+    A chromosome is a vector of size $t$ (number of tasks), where each entry encodes the machine assignment for a task.  
+    The initial population of 200 chromosomes is generated randomly, with one seeded using Min-Min.  
+
+    \textbf{Selection methods:}
+    \begin{itemize}
+        \item \textbf{Roulette Wheel:} Probabilistically generate new population, favoring fitter chromosomes.
+        \item \textbf{Elitism:} Guarantee that the best (fittest) chromosome is carried forward.
+    \end{itemize}
+
+    \begin{table}[H]
+        \centering
+        \begin{tabular}{ccccc}
+            \hline
+            Chromosomes & 1 & 2 & 3 & 4 \\
+            \hline
+            Score & 4 & 10 & 14 & 2 \\
+            Probability of Selection & 0.13 & 0.33 & 0.47 & 0.07 \\
+            \hline
+        \end{tabular}
+        \caption{Roulette wheel selection in GA.}
+        \label{tab:GAroulette}
+    \end{table}
+
+    For a random number $r \in [0,1]$, probabilities are added progressively until the sum exceeds $r$; the corresponding chromosome is selected.
+
+    \textbf{Operators:}
+    \begin{itemize}
+        \item \textbf{Crossover:} Choose pairs of chromosomes; for each pair, select a random crossover point and exchange assignments from that point onward.
+        \item \textbf{Mutation:} For each chromosome, randomly select a task and reassign it to a new machine.
+    \end{itemize}
+
+    \textbf{Stopping criterion:} Either $1000$ iterations or no change in the elite chromosome for $150$ iterations.
+
+    \item \textbf{Simulated Annealing (SA):}  
+    Inspired by metal annealing. Poorer solutions are accepted with a probability depending on a temperature parameter.  
+    \begin{enumerate}
+        \item Initial mapping; initial temperature = initial makespan.
+        \item Generate a new mapping by mutating the previous mapping; compute its makespan.
+        \item If better, accept; if worse, accept with probability
+        \[
+        y = \frac{1}{1 + \epsilon^{\left(\frac{\text{old makespan} - \text{new makespan}}{\text{temperature}}\right)}}.
+        \]
+        \item Reduce temperature by $10\%$.
+    \end{enumerate}
+
+    \item \textbf{Tabu Search:}  
+    Keeps track of regions of the solution space already searched.  
+    \begin{enumerate}
+        \item Start with a random mapping.  
+        \item Generate all possible pairs of tasks $(i,j)$, $i \in (0,t-1)$, $j \in (i+1,t)$. Swap their machine assignments (short hop) and evaluate makespan.  
+        \item If better, restart search from $i=0$; else continue.  
+        \item Continue until 1200 successful short hops or all pairs have been evaluated. Add the final mapping to the tabu list.  
+        \item Generate a new random mapping differing by at least half the machine assignments (long hop).  
+        \item Continue search until the fixed number of short and long hops is reached.
+    \end{enumerate}
+\end{itemize}
+
+For further readings refer~\cite{shmueli2005backfilling,braun1999comparison}.
+Another application is in Fault Tolerance (refer~\cite{plank1997overview}).

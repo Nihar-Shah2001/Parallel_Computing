@@ -1,0 +1,155 @@
+\section{Dense Linear Algebra}
+\subsection{Gaussian Elimination}
+Recall that in Gaussian elimination we are required to zero out the elements below the diagonal by adding multiples of row $i$ to later rows. Consider the following sequential code:
+
+\begin{lstlisting}[style=cppstyle]
+for i = 1 to n-1
+    for j = i+1 to n
+        for k = i to n
+            A(j,k) = A(j,k) - A(j,i)/A(i,i) * A(i,k)
+\end{lstlisting}
+
+Note that we do not need to compute $A(j,i)/A(i,i)$ from the inner loop every time. So we modify the code as follows:
+
+\begin{lstlisting}[style=cppstyle]
+for i = 1 to n-1
+    for j = i+1 to n
+        m = A(j,i)/A(i,i)
+        for k = i to n
+            A(j,k) = A(j,k) - m * A(i,k)
+\end{lstlisting}
+
+Observe that in each iteration we know that $A(j,i) = 0$. Thus, there is no need to recompute what we already know. Hence, we can start the innermost loop with $i+1$ instead of $i$:
+
+\begin{lstlisting}[style=cppstyle]
+for i = 1 to n-1
+    for j = i+1 to n
+        m = A(j,i)/A(i,i)
+        for k = i+1 to n
+            A(j,k) = A(j,k) - m * A(i,k)
+\end{lstlisting}
+
+We can further optimize by storing the multipliers $m$ directly below the diagonals:
+
+\begin{lstlisting}[style=cppstyle]
+for i = 1 to n-1
+    for j = i+1 to n
+        A(j,i) = A(j,i) / A(i,i)
+        for k = i+1 to n
+            A(j,k) = A(j,k) - A(j,i) * A(i,k)
+\end{lstlisting}
+
+Now let us analyze the runtime of this algorithm. In each iteration, the innermost loop runs from $i+1$ to $n$ where $i$ goes from $1$ to $n-1$. Thus, the total number of operations is:
+\[
+\sum_{i=1}^{n-1} (n-i)^2 = O\!\left(\frac{n^3}{3}\right).
+\]
+
+\subsubsection{Parallel Gaussian Elimination}
+\textbf{Step 1:} 1D block partitioning along blocks as shown in Figure~\ref{fig:1DblockGE}, where $n$ columns are divided among $p$ processors.  
+
+The complexity of operations is as follows:
+\begin{itemize}
+    \item Divisions: $O(n^2/2)$,
+    \item Broadcast cost: $x \log p + y \log(p-1) + z \log(p-3) + \ldots + \log 1 \leq n^2 \log p$,
+    \item Multiplications and subtractions: 
+    \[
+        \frac{(n-1)n}{p} + \frac{(n-2)n}{p} + \ldots + 1 \cdot 1 = O\!\left(\frac{n^3}{p}\right).
+    \]
+\end{itemize}
+
+Therefore, the total runtime is:
+\[
+O\!\left(\frac{n^2}{2} + n^2 \log p + \frac{n^3}{p}\right).
+\]
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.5\linewidth]{images/10-parallel-algorithms/1dBlockGE.png}
+    \caption{1D partitioning along blocks of $n$ columns by $p$ processors.}
+    \label{fig:1DblockGE}
+\end{figure}
+
+\textbf{Step 2:} 2D block partitioning (see Figure~\ref{fig:2dblockGE}) can further speed up the divisions.  
+
+In this case:
+\begin{itemize}
+    \item Broadcast of $(k,k)$ element: $O(\log Q)$,
+    \item Divisions: $O(n^2/Q)$ (approximately),
+    \item Broadcast of multipliers: 
+    \[
+        x \log P + y \log (P-1) + z \log (P-2) + \ldots = O\!\left(\frac{n^2}{Q}\log P\right),
+    \]
+    \item Multiplications and subtractions: $O(n^3 P/Q)$.
+\end{itemize}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.5\linewidth]{images/10-parallel-algorithms/2Dblockdistr.png}
+    \caption{2D block distribution in parallel Gaussian elimination.}
+    \label{fig:2dblockGE}
+\end{figure}
+
+\subsubsection{Issues with Block Partitioning}
+The main problem with block partitioning for Gaussian Elimination is that once a block is finished, the corresponding processor becomes idle for the remainder of the execution.  
+
+Thus, block partitioning algorithms waste processor cycles due to the lack of load balancing.  
+\begin{itemize}
+    \item 1D block cyclic partitioning achieves load balance and block operations but suffers from a column factorization bottleneck.  
+    \item Having blocks on a processor enables block-based operations (e.g., block matrix multiplication), which typically deliver high performance.
+\end{itemize}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.5\linewidth]{images/10-parallel-algorithms/GEdistr.png}
+    \caption{Processor distribution in parallel Gaussian elimination.}
+\end{figure}
+
+
+\subsubsection{Gaussian Elimination with Partial Pivoting}
+We now consider pivoting strategies with block partitioning:
+\begin{itemize}
+    \item \textbf{Column pivoting:} No additional steps are required since pivot search and exchange are done locally on each processor in $O(n-i-1)$ time. The exchange information is passed to other processors by piggybacking with the multiplied information.
+    \item \textbf{Row pivoting:} Requires distributed search and exchange, which incurs costs of $O(n/P) + O(\log P)$. In 2D block partitioning, pivot search can be restricted to a limited number of columns, which helps reduce communication overhead.
+\end{itemize}
+
+\subsubsection{Triangular Solve}
+For solving an upper unit triangular system:
+\begin{itemize}
+    \item Sequential complexity: $O(n^2)$,
+    \item Parallel complexity with $2$D block partitioning ($\sqrt{p} \times \sqrt{p}$ grid of processors): $O(n^2/\sqrt{p})$.
+\end{itemize}
+
+Thus, we observe that
+\[
+\text{Parallel GE/Parallel TS} < \text{Sequential GE/Sequential TS}
+\]
+
+Overall, the runtime complexity of Gaussian Elimination with Triangular Solve is:
+\[
+O\!\left(\frac{n^3}{P}\right).
+\]
+
+
+\subsection{LU Factorization}
+Assime the CPU host has 8 cores. Assume $N\times N$ matrix; divided into blocsk of size NB; Split such that the first N-7NB columns are on GPU memory. Last 7NB on the host.
+\begin{figure}[ht]
+    \centering
+    \includegraphics[width=0.5\linewidth]{images/10-parallel-algorithms/Lufact.png}
+    \caption{Load Splitting for Hybrid LU}
+    \label{fig:LUfactsplit}
+\end{figure}
+\textbf{Steps:}
+\begin{enumerate}
+    \item Current panel is downloaded to CPU; the dark blue part in the figure~\ref{fig:LUfactsplit}.
+    \item Panel facotred on CPU and result sent to GPU to update trailing sub-matrixl; the red part;
+    \item GPU updates the first NB columns of the trailing submatrix.
+    \item Updated panel sent to CPU; Asynchronously factored on CPU while the GPU updates the rest of the trailing submatrix. The rest of the 7 host cores update the last 7NB host columns.
+\end{enumerate}
+
+Parallel Dense Matrix - Tile based Cholesky and QR
+\begin{itemize}
+    \item Heterogeneous Tile algorithms for heterogeneous architectures: For further details refer~\cite{song2012enabling}.
+    \item Communication avoiding algorithms: for further details refer~\cite{grigori2017introduction}
+\end{itemize}
+
+For further details refer~\cite{song2012enabling}, slides on ~\cite{Grigori2016CALUQR},~\cite{demmel2008communication}.

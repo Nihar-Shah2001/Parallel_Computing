@@ -1,0 +1,330 @@
+\section{N-Body Simulations}
+The classical $N$-body problem simulates the evolution of a system of $N$ bodies, where each body interacts with every other body. The force exerted on each body arises due to its interaction with all the other bodies in the system. Such simulations are fundamental in many scientific domains. Typical applications of particle methods include:
+
+\begin{itemize}
+    \item \textbf{Astrophysics:} The particles are stars or galaxies, and the governing force is gravity.
+    \item \textbf{Particle Physics:} The particles are ions, electrons, etc., and the governing force is given by Coulomb’s law.
+    \item \textbf{Molecular Dynamics:} The particles are atoms or molecules, and the forces are electrostatic.
+    \item \textbf{Vortex Methods in Fluid Dynamics:} The particles are blobs of fluid, and the interactions approximate fluid motion.
+\end{itemize}
+
+The general outline of an $N$-body particle simulation is shown below.
+
+\begin{algorithm}[H]
+\caption{Particle Simulation}
+\begin{algorithmic}[1]
+\State $t \gets 0$.
+\While{$t < t_{\text{final}}$}
+    \For{$i = 1$ to $n$} \Comment{$n =$ number of particles}
+        \State Compute $f(i)$, the total force acting on particle $i$.
+    \EndFor
+    \For{$i = 1$ to $n$}
+        \State Move particle $i$ under the influence of force $f(i)$ for a small time step $dt$. \Comment{Using $F=ma$}
+        \State Compute properties of interest (e.g., total energy, momentum, etc.).
+    \EndFor
+    \State $t \gets t + dt$.
+\EndWhile
+\end{algorithmic}
+\end{algorithm}
+
+The computational challenge is that the $N$-body force (gravity or electrostatics) requires \textit{all-to-all interactions}:
+\[
+f(i) = \sum_{k \neq i} f(i,k),
+\]
+where $f(i,k)$ is the force on particle $i$ due to particle $k$. A direct computation costs $O(N^2)$ operations, which is expensive for large $N$.  
+
+\medskip
+
+To illustrate the idea of approximation, consider computing the force on Earth due to all celestial bodies. Looking at the night sky, the number of terms in the force sum is at least the number of visible stars. However, one such ``star'' might actually be the Andromeda galaxy, which contains billions of stars. Clearly, it would be wasteful to compute forces from each star in Andromeda individually.  
+
+Instead, it is often sufficient to approximate all stars in Andromeda by a single point at its center of mass (CM) with the same total mass. Let $D$ be the size of the box containing Andromeda and $r$ the distance of its CM from Earth. If the ratio $D/r$ is ``small enough,'' this approximation is valid.
+
+\begin{figure}[ht]
+    \centering
+    \includegraphics[width=0.5\linewidth]{images/11-parallel-applications/nbodysim.png}
+    \caption{Approximating distant galaxy (Andromeda) by its center of mass.}
+\end{figure}
+
+From Andromeda’s point of view, the Milky Way can also be approximated as a single point mass. Within Andromeda itself, this picture repeats recursively. As long as the ratio $D_1/r_1$ for a smaller cluster of stars is small enough, the stars inside can also be replaced by their CM to compute the force on an external body (say Vulcan). Thus, space can be partitioned into boxes nested within boxes.
+
+\begin{figure}[ht]
+    \centering
+    \includegraphics[width=0.5\linewidth]{images/11-parallel-applications/nbodysim1.png}
+    \caption{Recursive subdivision of space into boxes for approximating clusters of particles.}
+\end{figure}
+
+\textbf{Quad Trees:} A data structure used to subdivide the 2D plane into quadrants. Each node stores information such as the coordinates of the box center, side length, and eventually the CM and total mass of all particles within. In a complete quadtree, each internal node has $4$ children.
+
+\medskip
+
+\textbf{Oct Trees:} The three-dimensional analogue of quad trees. Each cube is divided into $8$ sub-cubes. These trees are useful for organizing particles in 3D simulations.
+
+\begin{figure}[ht]
+    \centering
+    \includegraphics[width=0.5\linewidth]{images/11-parallel-applications/nbodysim2.png}
+    \caption{Quadtree/Octree subdivision for $N$-body simulations.}
+\end{figure}
+
+Using quad trees or oct trees, the first step of most algorithms is to construct a tree to hold all the particles. Realistic cases often have non-uniform particle distributions. In a complete tree (full at the lowest level), most nodes would be empty, leading to wasted space and computation.  
+
+To overcome this, one uses \textit{adaptive trees} which subdivide space only where particles are located. These structures are more compact and efficient, though harder to implement. Consider the example of an adaptive quadtree, where no region contains more than one particle. The child nodes are enumerated counterclockwise from the southwest corner, excluding empty ones, as shown in Figure~\ref{fig:examplquad}.
+
+\begin{figure}[ht]
+    \centering
+    \includegraphics[width=0.5\linewidth]{images/11-parallel-applications/exampadapquad.png}
+    \caption{Example of an adaptive quadtree. Each non-empty region is recursively subdivided until each leaf contains at most one particle.}
+    \label{fig:examplquad}
+\end{figure}
+
+\begin{algorithm}[H]
+\caption{Adaptive Quadtree Construction (Octree analogous)}
+\begin{algorithmic}[1]
+\Procedure{QuadTreeBuild}{}
+    \State QuadTree $\gets$ \{empty\}
+    \For{$j = 1$ to $N$} \Comment{Loop over all $N$ particles}
+        \State \textsc{QuadTreeInsert}($j$, root) \Comment{Insert particle $j$ into the QuadTree}
+    \EndFor
+    \State \textbf{Traverse} the QuadTree to eliminate empty leaves whose siblings are not empty. \Comment{Can be done via Breadth-First Search}
+\EndProcedure
+\end{algorithmic}
+\end{algorithm}
+
+
+\begin{algorithm}[H]
+\caption{QuadTreeInsert}
+\begin{algorithmic}[1]
+\Procedure{QuadTreeInsert}{$j,n$}
+    \State \Comment{Insert particle $j$ into node $n$ of the QuadTree.}
+    \State \Comment{By construction, each leaf will contain either $0$ or $1$ particles.}
+    \If{the subtree rooted at $n$ contains more than $1$ particle}
+        \State \Comment{$n$ is an internal node.}
+        \State Determine which child $c$ of node $n$ contains particle $j$.
+        \State \Call{QuadTreeInsert}{$j,c$}.
+    \ElsIf{the subtree rooted at $n$ contains exactly $1$ particle}
+        \State \Comment{$n$ is currently a leaf.}
+        \State Add $n$'s 4 children to the QuadTree.
+        \State Move the existing particle in $n$ into the appropriate child.
+        \State Let $c$ be the child of $n$ containing $j$.
+        \State \Call{QuadTreeInsert}{$j,c$}.
+    \Else
+        \State \Comment{The subtree rooted at $n$ is an empty leaf.}
+        \State Store particle $j$ in node $n$.
+    \EndIf
+\EndProcedure
+\end{algorithmic}
+\end{algorithm}
+
+\noindent
+The cost of building the QuadTree is bounded by:
+\[
+\text{Cost} \leq N \times \text{(maximum cost of QuadTreeInsert)} 
+   = O(N \times \text{maximum depth of QuadTree}).
+\]
+
+\begin{itemize}
+    \item For a \textbf{uniform distribution}, the depth of the QuadTree is 
+    $O(\log N)$, so the total cost is $O(N\log N)$.
+    \item For an \textbf{arbitrary distribution}, the depth of the QuadTree can be as large as 
+    $O(b)$, where $b$ is the number of bits needed to represent particle coordinates. 
+    In this case, the cost is $O(bN)$.
+\end{itemize}
+
+\subsubsection{Barnes-Hut Algorithm}
+The Barnes-Hut algorithm provides an efficient approximation for $N$-body simulations. For simplicity, we describe it in 2D.
+
+\begin{enumerate}
+    \item \textbf{Build the QuadTree} using \textsc{QuadTreeBuild}.  
+    As shown earlier, this costs $O(N\log N)$.
+    \item \textbf{Compute the center of mass (CM) and total mass (TM)} of all particles in each node.  
+    This is done by a post-order traversal of the tree, also costing $O(N\log N)$.
+    \item \textbf{Compute forces on each particle}.  
+    For each particle, traverse the QuadTree and approximate the forces from distant nodes using their CM and TM.  
+    The cost depends on the desired accuracy, but remains $O(N\log N)$ on average.
+\end{enumerate}
+
+\noindent
+Step 2 of Barnes-Hut is elaborated below.
+
+\begin{algorithm}[H]
+\caption{Step 2: Barnes-Hut --- Compute CM and TM of Each Node}
+\begin{algorithmic}[1]
+\Function{Compute\_Mass}{$n$} 
+    \If{$n$ contains exactly $1$ particle}
+        \State The total mass (TM) is the particle’s mass.
+        \State The center of mass (CM) is the particle’s location.
+        \State Store $(\text{TM}, \text{CM})$ at $n$.
+        \State \Return $(\text{TM}, \text{CM})$.
+    \Else
+        \State \Comment{Post-order traversal: process parent after all children.}
+        \For{each child $c(j)$ of $n$, where $j=1,2,3,4$}
+            \State $(\text{TM}(j), \text{CM}(j)) \gets$ \Call{Compute\_Mass}{$c(j)$}.
+        \EndFor
+        \State $\text{TM} \gets \text{TM}(1) + \text{TM}(2) + \text{TM}(3) + \text{TM}(4)$.
+        \State $\text{CM} \gets \dfrac{\text{TM}(1)\cdot \text{CM}(1) + 
+        \text{TM}(2)\cdot \text{CM}(2) + 
+        \text{TM}(3)\cdot \text{CM}(3) + 
+        \text{TM}(4)\cdot \text{CM}(4)}{\text{TM}}$.
+        \State Store $(\text{TM}, \text{CM})$ at $n$.
+        \State \Return $(\text{TM}, \text{CM})$.
+    \EndIf
+\EndFunction
+\end{algorithmic}
+\end{algorithm}
+
+\noindent
+The cost of this step is:
+\[
+O(\text{number of nodes in QuadTree}) = O(N\log N) \quad \text{or} \quad O(bN).
+\]
+
+\medskip
+\noindent
+The final step is to compute the force on each particle. For each node, the force of all particles within the node can be approximated by using its CM and TM, provided the node is ``far enough away'' from the particle. The distance criterion is as follows:
+\begin{itemize}
+    \item $D$: side length of the node (box).
+    \item $r$: distance from the particle to the node’s CM.
+    \item $\theta$: user-supplied error tolerance, with $\theta < 1$.
+\end{itemize}
+
+\noindent
+\textbf{Acceptance criterion:} Use the node’s CM and TM to approximate its force contribution if
+\[
+\frac{D}{r} < \theta.
+\]
+\subsubsection{Computing Force on a Particle}
+Consider computing the gravitational force (inverse-square law) on a particle $k$ due to a node $n$, provided the acceptance criterion $D/r < \theta$ is satisfied.  
+
+Let $(x_k,y_k,z_k)$ be the coordinates of particle $k$, with mass $m$.  
+Let $(x_{CM},y_{CM},z_{CM})$ be the coordinates of the center of mass (CM) of node $n$, and let $TM$ denote its total mass.  
+
+The distance is
+\[
+r = \sqrt{(x_k-x_{CM})^2 + (y_k-y_{CM})^2 + (z_k-z_{CM})^2}.
+\]
+
+With $G$ denoting the gravitational constant, the force on particle $k$ due to node $n$ is
+\[
+\mathbf{F}_k = G \, m \, TM \, \frac{(x_{CM}-x_k, \; y_{CM}-y_k, \; z_{CM}-z_k)}{r^3}.
+\]
+
+\subsubsection{Step 3 of Barnes-Hut Algorithm}
+The final step of Barnes-Hut computes the force on each particle by recursively traversing the QuadTree and applying the above approximation criterion.
+
+\begin{algorithm}[H]
+\caption{Step 3: Barnes-Hut Force Computation}
+\begin{algorithmic}[1]
+\For{$k = 1$ to $N$}
+    \State $f(k) \gets$ \Call{TreeForce}{$k,\text{root}$}
+    \Comment{Force on particle $k$ due to all particles in tree.}
+\EndFor
+
+\Function{TreeForce}{$k,n$}
+    \State $f \gets 0$
+    \If{$n$ contains exactly one particle}
+        \State \Comment{Evaluate force directly.}
+        \State $f \gets$ force using direct $1/r^2$ law.
+    \Else
+        \State $r \gets$ distance from particle $k$ to CM of $n$
+        \State $D \gets$ size (side length) of node $n$
+        \If{$D/r < \theta$}
+            \State \Comment{Approximation by CM and TM is valid.}
+            \State $f \gets$ force using CM and TM of node $n$
+        \Else
+            \For{each child $c$ of node $n$}
+                \State $f \gets f +$ \Call{TreeForce}{$k,c$}
+            \EndFor
+        \EndIf
+    \EndIf
+    \State \Return $f$
+\EndFunction
+\end{algorithmic}
+\end{algorithm}
+
+\subsubsection{Analysis}
+\textbf{Correctness:} Follows from the recursive accumulation of forces from each subtree. Every particle contributes exactly once to the net force on $k$, whether directly (in a leaf) or via an approximation (through its parent node’s CM and TM).  
+
+\textbf{Complexity:} The cost of \textsc{TreeForce}$(k,\text{root})$ is proportional to the depth of the QuadTree at the leaf containing $k$.  
+
+\begin{itemize}
+    \item For uniform distributions, the depth is $O(\log N)$, giving total cost $O(N\log N)$.
+    \item For arbitrary distributions, the depth can be $O(b)$ (number of bits in coordinates), giving $O(bN)$.
+\end{itemize}
+
+\textbf{Proof by Example (for $\theta > 1$):}  
+At each level of the QuadTree, for every node not containing $k$, $D/r < 1 < \theta$, so approximation is used. There are only 3 such nodes at each level, requiring $O(1)$ work per level. Thus the cost is $O(\text{level of }k)$. Summed across all particles, this yields $O(N \log N)$. The exact complexity strongly depends on $\theta$.  
+
+\begin{figure}[ht]
+    \centering
+    \includegraphics[width=0.5\linewidth]{images/11-parallel-applications/nbidysim3.png}
+    \caption{Barnes-Hut force calculation for a particle in the lower-right corner (assuming $\theta > 1$).}
+    \label{fig:BHforcecalc}
+\end{figure}
+
+\subsubsection{Parallelization}
+Each time step of the Barnes-Hut algorithm consists of three parallelizable phases:  
+\begin{enumerate}
+    \item \textbf{Tree construction.} Processors cooperate to construct partial views of the global tree. Initially, particles are distributed so that all particles belonging to a subtree of the domain decomposition are assigned to one processor. Each processor independently constructs its local tree. The top-level branch nodes are exchanged using all-to-all communication, allowing reconstruction of the upper parts of the tree. Some replication occurs since upper nodes are repeatedly accessed (see Fig.~\ref{fig:step1nbody}).
+    \begin{figure}[ht]
+        \centering
+        \includegraphics[width=0.5\linewidth]{images/11-parallel-applications/nbodysimstep1.png}
+        \caption{Parallel tree construction.}
+        \label{fig:step1nbody}
+    \end{figure}
+
+    \item \textbf{Force computation.} To compute force on a particle owned by processor $A$ from a node owned by processor $B$, communication is required if particle and node reside on different processors. Two paradigms exist:
+    \begin{enumerate}
+        \item \textbf{Data-shipping:} Children of node $B$ are sent to processor $A$, which computes the force locally. Follows the ``owner-computes'' rule.
+        \item \textbf{Function-shipping:} Processor $A$ ships particle coordinates to processor $B$, which computes the force due to its entire subtree and returns the result. This approach has lower communication volume and benefits from batching particles (see Fig.~\ref{fig:forcecomp}).
+    \end{enumerate}
+    \begin{figure}[ht]
+        \centering
+        \includegraphics[width=0.5\linewidth]{images/11-parallel-applications/nbodysimforcecom.png}
+        \caption{Force computation via data-shipping vs. function-shipping.}
+        \label{fig:forcecomp}
+    \end{figure}
+
+    \item \textbf{Particle advancement.} Once forces are computed, each processor updates the positions and velocities of its assigned particles independently.
+\end{enumerate}
+
+\subsubsection{Load Balancing}
+Load balancing is critical since the force computation dominates runtime. Adaptive decomposition techniques are used to distribute particles such that computational load is approximately equal across processors (Fig.~\ref{fig:loadbalancing}).
+\begin{figure}[ht]
+    \centering
+    \includegraphics[width=0.25\linewidth]{images/11-parallel-applications/schematicloadbalanc.png}
+\end{figure}
+\begin{figure}[ht]
+    \centering
+    \includegraphics[width=0.5\linewidth]{images/11-parallel-applications/loadbalancingnbody.png}
+    \caption{Load balancing in parallel Barnes-Hut.}
+    \label{fig:loadbalancing}
+\end{figure}
+
+In applications such as astrophysical simulations and high-energy physics, the particle distributions across the computational domain can be highly irregular. As a result, the constructed tree can become severely imbalanced. To address this, several load-balancing methods have been developed:
+
+\textbf{Method 1: Static Partitioning, Static Assignment (SPSA).}  
+In this method, the domain is partitioned into $r$ subdomains, where $r \gg p$, with $p$ being the number of processors. Each processor is then assigned $r/p$ subdomains. A reasonable degree of load balance can be achieved if $r$ is sufficiently large, since the fine-grained subdivision helps to distribute the work more evenly among processors.
+
+\textbf{Method 2: Static Partitioning, Dynamic Assignment (SPDA).}  
+The domain is again partitioned into $r$ subdomains or clusters as before. However, instead of using a fixed static assignment, dynamic load balancing is performed at each step based on the actual load of the subdomains. A common approach is to use Morton ordering (or Z-order curve), which preserves spatial locality while assigning the subdomains to processors dynamically.
+
+\textbf{Method 3: Dynamic Partitioning, Dynamic Assignment (DPDA).}  
+In this scheme, the subdomains or clusters are allowed to vary in size. Each node in the tree maintains the number of particle interactions it was involved in. After the force computations are performed, these counts are summed along the tree, so that each node stores the total number of interactions for all particles in its subtree. The root node therefore contains the global number of interactions, $W$. The work is then evenly divided among the processors, with each processor responsible for $W/p$ interactions. The load boundaries are given by $0, W/p, 2W/p, \ldots, (p-1)W/p$. The load balancing problem now reduces to locating these boundaries in the tree.
+
+Each processor traverses its local tree in an in-order fashion and identifies all load boundaries within its subdomain. The particles that fall between two consecutive boundaries $iW/p$ and $(i+1)W/p$ are grouped into a bin corresponding to processor $i$ and communicated to that processor.
+
+\textbf{Costzones Scheme.}  
+The DPDA method is often referred to as the costzones scheme, since it partitions the cost of computations rather than the physical space. The cost is estimated based on the number of interactions from the previous timestep. In classical N-body problems, the particle distribution evolves slowly, making this prediction accurate. The cost of a particle is simply the number of interactions required to compute the net force on it. Thus, the tree is partitioned according to cost rather than spatial location.
+
+In practice, the tree is laid out in a 2D plane. Each particle is assigned a cost, and each internal cell stores the sum of costs of all particles it contains. The total cost in the domain is then divided among processors, with each processor receiving a contiguous and equal cost range or zone. For example, if the total cost is $1000$ and there are $10$ processors, processor 1 will be assigned particles with costs in the range $1$–$100$, processor 2 will be assigned costs in the range $101$–$200$, and so on. This ensures an even distribution of computational work across processors.
+
+\textbf{Load Balancing with ORB (Orthogonal Recursive Bisection).}  
+An alternative load-balancing strategy is Orthogonal Recursive Bisection (ORB). In ORB, the domain is recursively bisected along orthogonal axes so that each subdomain has approximately equal load. This is illustrated in Figure~\ref{fig:ORB}.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.75\linewidth]{images/11-parallel-applications/ORB.png}
+    \caption{Orthogonal Recursive Bisection (ORB).}
+    \label{fig:ORB}
+\end{figure}
+
+For further details on these schemes, the reader is referred to~\cite{grama1994scalable,singh1995load}.

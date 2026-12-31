@@ -1,0 +1,180 @@
+\section{Parallel Deep Learning}
+
+A Deep Neural Network (DNN) can be viewed as a sequence of tensors, which are generalized matrices with dynamic properties. These tensors correspond to the weights of the network. Input data is fed into the DNN, and it undergoes a series of tensor-matrix operations. These operations can include matrix-matrix multiplication, matrix-vector multiplication, Fast Fourier Transforms (FFT), or non-linear transformations. The goal is to obtain an output that yields the correct classification. To achieve this, the weights must be carefully trained.
+
+\textbf{DNN Training.}  
+Training the weights is an iterative process consisting of three steps:  
+
+\begin{enumerate}
+    \item \textbf{Forward propagation:} Input data is passed from the first layer to the last layer, generating a predicted output.
+    \item \textbf{Backward propagation:} The numerical prediction error is propagated backward from the last layer to the first. During this step, the gradient of the weights, denoted by $\Delta$, is computed.
+    \item \textbf{Weight update:} The weights are updated according to the rule
+    \[
+    W \leftarrow W - \eta \cdot \Delta,
+    \]
+    where $\eta$ is the learning rate.
+\end{enumerate}
+
+These three steps are repeated until the model converges to an optimal set of weights. Training typically employs \emph{stochastic gradient descent} (SGD), where a randomly selected batch of samples is used in each iteration.
+
+\textbf{Distributed and Parallel Deep Learning.}  
+For very large DNNs, training requires distributed or parallel implementations that utilize high-performance computing (HPC) systems. A widely used strategy is the \emph{parameter server} model combined with asynchronous SGD.  
+
+In this setup:
+\begin{itemize}
+    \item Each worker performs local updates using its portion of the data.
+    \item The updated weights are sent to the master, which maintains the global model.
+    \item The master returns updated weights to the workers.
+\end{itemize}
+
+In the standard approach, the master employs locks to avoid conflicting weight updates. However, this can become a bottleneck. The \textbf{Hogwild} method removes the lock, allowing multiple workers to update the weights concurrently. Another strategy, \textbf{EASGD} (Elastic Averaging SGD), employs a round-robin scheme for updates, enabling efficient multi-GPU training.
+
+\textbf{EASGD Formulation.}  
+Local updates performed by each worker $i$ are given by
+\[
+W_{t+1}^i = W_t^i - \eta \left(\Delta W_t^i + \rho(W_t^i - \overline{W}_t)\right),
+\]
+where $\Delta W_t^i$ is the local gradient, $\rho$ is the regularization parameter, and $\overline{W}_t$ is the global model maintained by the master.
+
+The global update rule at the master is
+\[
+\overline{W}_{t+1} = \overline{W}_t + \eta \sum_{i=1}^P \rho \left(W_t^i - \overline{W}_t\right).
+\]
+
+\textbf{Multi-GPU Implementation.}  
+The following algorithm outlines the original EASGD implementation on a multi-GPU system, where the CPU acts as the master and the GPUs serve as workers:
+
+\begin{algorithm}[H]
+\caption{Original EASGD on Multi-GPU system (Master: CPU, Workers: $GPU_1, GPU_2, \ldots, GPU_p$).}
+\label{alg:easgd}
+\begin{algorithmic}[1]
+\State \textbf{Input:} Samples and labels $\{X_i, y_i\}, \; i=1,\ldots,n$; number of iterations $T$; batch size $b$; number of GPUs $G$.
+\State \textbf{Output:} Model weights $W$.
+\State Normalize $X$ on CPU by standardization: $E(X)=0$, $\sigma(X)=1$
+\State Initialize $W$ on CPU (random or Xavier initialization)
+\For{$j=1$ to $G$}
+    \State Create local weight $W_j$ on the $j$-th GPU, copy $W$ to $W_j$
+\EndFor
+\State Create global weight $\overline{W}_1$ on the 0-th GPU, copy $W$ to $\overline{W}_1$
+\For{$t=1$ to $T$}
+    \State $j \gets t \bmod G$
+    \State CPU randomly selects $b$ samples
+    \State CPU asynchronously copies $b$ samples to the $j$-th GPU
+    \State CPU sends $\overline{W}_t$ to the $j$-th GPU
+    \State Perform forward and backward propagation on the $j$-th GPU
+    \State CPU receives $W_t^j$ from the $j$-th GPU
+    \State $j$-th GPU updates $W_t^j$ by local update equation
+    \State CPU updates $\overline{W}_t$ by
+    \[
+        \overline{W}_{t+1} \gets \overline{W}_t + \eta \rho \big(W_t^j - \overline{W}_t \big)
+    \]
+\EndFor
+\end{algorithmic}
+\end{algorithm}
+
+Following figure shows the popular deep learning strategies.
+\begin{figure}[ht]
+    \centering
+    \includegraphics[width=0.75\linewidth]{images/11-parallel-applications/strags.png}
+    \caption{Deep Learning Strategies}
+\end{figure}
+
+\begin{itemize}
+    \item \textbf{Data Parallelism:}  
+    Data parallelism splits the training data across multiple compute nodes, where each machine maintains an identical copy of the model. During the backward step, after every batch, all the subgradients are collected from all processors. Using the sum of these subgradients, $\Delta$, the weights are updated. Because the same gradients are used to update each copy of the model, identical weights are maintained across all nodes.
+
+    \textbf{Pros:} Reduces training time significantly compared to single-node training.  
+    \textbf{Cons:} Unable to train very large models that cannot fit in a single GPU's memory.  
+
+    Consider the following figure that shows a basic example of data parallelism (Figure~\ref{fig:datapll}). Each worker trains the model on its assigned portion of the dataset, after which the gradients are synchronized.  
+
+    \begin{figure}[ht]
+        \centering
+        \includegraphics[width=0.5\linewidth]{images/11-parallel-applications/datapll.png}
+        \caption{Example of Data Parallelism}
+        \label{fig:datapll}
+    \end{figure}
+
+    Figure~\ref{fig:dPll} illustrates the parameter server approach. In this setting, each worker holds a complete copy of the model and trains on a subset of the data. The updates are then aggregated at a central node called the \textit{Parameter Server}. However, this approach suffers from scalability issues, as the parameter server itself becomes a communication bottleneck.  
+
+    Distributed Data Parallelism (DDP) addresses this problem by avoiding a central server. Instead, it employs a ring-allreduce strategy, where each worker exchanges gradients with its immediate neighbor. This decentralized communication ensures better scalability and is used in implementations such as PyTorch’s DDP module.  
+
+    \begin{figure}[ht]
+        \centering
+        \includegraphics[width=0.75\linewidth]{images/11-parallel-applications/Ddpll.png}
+        \caption{Data Parallelism with Parameter Server}
+        \label{fig:dPll}
+    \end{figure}
+
+    \item \textbf{Model Parallelism:}  
+    As model sizes grow rapidly, it becomes infeasible to store the entire model on a single GPU. Model parallelism addresses this by splitting the model itself across multiple workers. Different layers or components of the model are assigned to different GPUs, and intermediate activations and gradients are communicated between them during forward and backward passes.  
+
+    \textbf{Pros:} Enables training of models too large to fit on a single GPU by distributing the layers across multiple GPUs.  
+    \textbf{Cons:} Requires significant communication between GPUs. High degrees of model parallelism can lead to smaller matrix multiplications (GEMMs), which reduces GPU utilization efficiency.  
+
+    This strategy is especially important for training large language models (LLMs). For example, Megatron-LM employs weight-splitting techniques to parallelize both fully connected layers and self-attention layers. Figures~\ref{fig:llLLMs} and \ref{fig:megaLLm2} demonstrate this approach.  
+
+    \begin{figure}[ht]
+        \centering
+        \includegraphics[width=0.75\linewidth]{images/11-parallel-applications/llLLMS.png}
+        \caption{Megatron-LM: Parallelizing fully connected layers by splitting weights along columns}
+        \label{fig:llLLMs}
+    \end{figure}
+
+    \begin{figure}[ht]
+        \centering
+        \includegraphics[width=0.75\linewidth]{images/11-parallel-applications/LLLMsMega.png}
+        \caption{Megatron-LM: Parallelizing self-attention layers by splitting Query, Key, and Value matrices}
+        \label{fig:megaLLm2}
+    \end{figure}
+
+    \item \textbf{Pipeline Parallelism:}  
+    In pipeline parallelism, different stages of the model are assigned to different GPUs. A batch is split into smaller micro-batches, and execution is pipelined across these micro-batches. This ensures that multiple GPUs are kept busy simultaneously, rather than having only one GPU working at a time.  
+
+    Various pipeline scheduling strategies exist. The way layers are assigned to GPUs and how forward and backward passes are scheduled significantly affect performance.  
+
+    \textbf{Pros:} Efficiently utilizes compute resources by overlapping computation across GPUs.  
+    \textbf{Cons:} Involves significant communication and synchronization overhead.  
+
+    Without pipelining, model parallelism suffers from under-utilization of GPUs, as only one GPU is active at a time. To address this, mini-batches are subdivided into micro-batches, which are then pipelined through the stages of the model. Figures~\ref{fig:pipestrag1} and \ref{fig:pipestrag2} show two popular scheduling strategies: Gpipe and PipeDream.  
+
+    \begin{figure}[ht]
+        \centering
+        \includegraphics[width=0.75\linewidth]{images/11-parallel-applications/pipestrag1.png}
+        \caption{Gpipe: Micro-batches are pipelined; FWD and BWD passes are completed before parameters are updated}
+        \label{fig:pipestrag1}
+    \end{figure}
+
+    \begin{figure}[ht]
+        \centering
+        \includegraphics[width=0.75\linewidth]{images/11-parallel-applications/pipstrag2.png}
+        \caption{PipeDream: FWD and BWD passes are pipelined together across micro-batches}
+        \label{fig:pipestrag2}
+    \end{figure}
+
+    \item \textbf{Hybrid Parallelization Strategies:}  
+    Hybrid strategies combine multiple forms of parallelism to maximize scalability. For instance, pipeline parallelism is applied across layers (horizontally), while data parallelism is applied across replicas (vertically). This ensures better resource utilization and scalability across larger clusters.  
+
+    Figure~\ref{fig:hybd} illustrates such a hybrid strategy.  
+
+    \begin{figure}[ht]
+        \centering
+        \includegraphics[width=0.75\linewidth]{images/11-parallel-applications/hybdstrag.png}
+    \end{figure}
+
+    \begin{figure}[ht]
+        \centering
+        \includegraphics[width=0.5\linewidth]{images/11-parallel-applications/hybdpstrag.png}
+        \caption{Hybrid Parallelism: Combining pipeline parallelism with data parallelism}
+        \label{fig:hybd}
+    \end{figure}
+
+    Another hybrid approach involves \textbf{CPU + GPU parallelism}. With the rapid growth of model sizes, it is often not feasible to store all parameters and optimizer states on GPU memory alone. Microsoft’s DeepSpeed framework addresses this by storing parameters and optimizer states in the CPU’s larger RAM, while the GPU handles computationally intensive tasks such as forward and backward passes. The CPU is responsible for parameter updates and communication. In this way, CPU and GPU operations are parallelized to handle very large models efficiently.  
+
+    \begin{figure}[ht]
+        \centering
+        \includegraphics[width=0.5\linewidth]{images/11-parallel-applications/DeepSpeed.png}
+        \caption{DeepSpeed (Microsoft): Parameters and optimizer states are stored on CPU while GPU handles computation}
+        \label{fig:DeepSpeed}
+    \end{figure}
+\end{itemize}

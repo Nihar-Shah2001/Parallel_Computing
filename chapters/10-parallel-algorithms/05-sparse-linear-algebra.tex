@@ -1,0 +1,494 @@
+\section{Sparse Linear Algebra}
+
+Sparse computations are significantly more challenging than dense computations due to the irregularity of data structures and memory references. Many physical systems, especially those modeled by partial differential equations, produce sparse matrices, making efficient sparse matrix algorithms critical in scientific computing.
+
+\subsection*{Cache in GPUs}
+Modern GPUs rely heavily on caching to hide memory latency. For example, NVIDIA's Fermi architecture provides each Streaming Multiprocessor (SM) with either $16$ KB or $48$ KB of L1 cache, and a global L2 cache of $768$ KB. Each cache line has $128$ bytes, designed to provide high memory bandwidth.
+
+If the larger $48$ KB cache is used, then:
+\[
+\frac{48\,\text{KB}}{128\,\text{bytes}} = 384
+\]
+cache lines can be stored at once. Since each SM can execute up to $1536$ threads, if all threads access different cache lines simultaneously, then only $384$ accesses will be cache hits while the remaining threads will suffer cache misses.  
+
+Hence, \textbf{to maximize performance, threads in the same block should work on the same cache lines}. This ensures coalesced accesses and improves cache efficiency.
+
+\subsection*{Compressed Sparse Row (CSR) Format}
+One of the most widely used storage schemes for sparse matrices is the \textit{Compressed Sparse Row (CSR)} format. It stores:
+\begin{itemize}
+    \item \texttt{values} array: the nonzero entries,
+    \item \texttt{colIdxs} array: column indices of these nonzeros,
+    \item \texttt{rowPtrs} array: pointers into the values array, marking the start of each row.
+\end{itemize}
+
+Sparse matrix-vector multiplication (SpMV) using CSR is illustrated in Figure~\ref{fig:SpMV}. 
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.55\linewidth]{images/10-parallel-algorithms/CSRSpMV.png}
+    \caption{SpMV (Sparse Matrix-Vector Multiplication) using CSR}
+    \label{fig:SpMV}
+\end{figure}
+
+The sequential algorithm for CSR-based SpMV is as follows:
+\begin{algorithm}[H]
+\caption{CSR-based Sparse Matrix-Vector Multiplication}
+\label{alg:csr_spmv}
+\begin{algorithmic}[1]
+\For{$i = 0$ to dimRow - 1}
+    \State row = rowPtrs[i]
+    \State $y[i] \gets 0$
+    \For{$j = 0$ to rowPtrs[i+1] - row - 1$ $}
+        \State $y[i] \mathrel{+}= \text{values[row+j]} \cdot x[\text{colIdxs[row+j]}]$
+    \EndFor
+\EndFor
+\end{algorithmic}
+\end{algorithm}
+This shows element by element assembly of the stiffness matrix and the load vector.
+\subsection*{GPU Implementation}
+A simple CUDA parallelization strategy is to assign one thread to each row of the sparse matrix. The block size is chosen as a multiple of the warp size (e.g., $128$). The maximum number of rows that can be handled is:
+\[
+128 \times 65535 = 8,388,480
+\]
+where $65535$ is the maximum number of thread blocks.
+
+\begin{lstlisting}[style=cppstyle]
+int i = blockIdx.x * blockSize + threadIdx.x;
+float rowSum = 0;
+int rowPtr = rowPtrs[i];
+for(int j = 0; j < rowPtrs[i+1] - rowPtr; j += 1) {
+    rowSum += values[rowPtr + j] * x[colIdxs[rowPtr + j]];
+}
+y[i] = rowSum;
+\end{lstlisting}
+
+\subsection*{Performance Issues}
+For large matrices with many nonzeros per row, this naive implementation suffers from:
+\begin{itemize}
+    \item \textbf{High cache miss rate:} since many threads access different cache lines simultaneously, coalescing and caching efficiency are poor.
+    \item \textbf{Warp divergence:} if the number of nonzeros (nnz) per row varies significantly, different threads in a warp execute uneven workloads, reducing efficiency.
+\end{itemize}
+
+\subsection*{Thread Cooperation}
+To address these issues, multiple threads can cooperate to process a single row:
+\begin{itemize}
+    \item Cooperating threads work on adjacent elements of the row.
+    \item Each thread multiplies a subset of row elements with corresponding entries in vector $x$.
+    \item Partial sums are accumulated in shared memory using reduction.
+    \item Finally, the first thread in the group writes the row sum into $y$.
+\end{itemize}
+
+If the number of cooperating threads (\texttt{coop}) is smaller than the warp size (32), synchronization is implicit.  
+
+This approach improves caching since cooperating threads access the same cache lines. However, if the row length is not a multiple of $32$, warp divergence can still occur, leading to reduced performance.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.55\linewidth]{images/10-parallel-algorithms/coalsparse.png}
+    \caption{Coalescing in Sparse Matrix-Vector Multiplication with cooperating threads}
+\end{figure}
+
+\subsection*{Granularity}
+If a cooperating group is restricted to processing only a single row, the total number of blocks required may exceed the hardware limit of $65535$. To overcome this, more than one row per cooperating group can be processed.
+
+\begin{itemize}
+    \item The number of rows processed by a cooperating group is called \texttt{repeat}.
+    \item A thread block processes:
+    \[
+    \texttt{repeat} \times \frac{\texttt{blockSize}}{\texttt{coop}}
+    \]
+    consecutive rows.
+    \item Thus, the algorithm can be parameterized by three tunable factors: \texttt{blockSize}, \texttt{coop}, and \texttt{repeat}.
+\end{itemize}
+
+This flexibility allows efficient scaling of SpMV kernels across different matrix sizes and GPU hardware configurations.
+
+\begin{lstlisting}[style=cppstyle]
+__global__ void csrmv(float* values, int *rowPtrs, int *colIdxs, 
+                      float *x, float *y, int dimRow, 
+                      int repeat, int coop){
+    int i = (repeat*blockIdx.x*blockDim.x + threadIdx.x) / coop;
+    int coopIdx = threadIdx.x % coop;
+    int tid = threadIdx.x;
+    extern __shared__ volatile float sdata[];
+
+    for (int r = 0; r < repeat; r++){
+        float localSum = 0;
+        if (i < dimRow){
+            // Do multiplication
+            int rowPtr = rowPtrs[i];
+            for (int j = coopIdx; j < rowPtrs[i+1] - rowPtr; j += coop){
+                localSum += values[rowPtr + j] * x[colIdxs[rowPtr + j]];
+            }
+
+            // Do reduction in shared memory
+            sdata[tid] = localSum;
+            for (unsigned int s = coop/2; s > 0; s >>= 1){
+                if (coopIdx < s) sdata[tid] += sdata[tid + s];
+            }
+            if (coopIdx == 0) y[i] = sdata[tid];
+
+            i += blockDim.x / coop;
+        }
+    }
+}
+\end{lstlisting}
+
+For further details refer~\cite{giles2012efficient}.
+
+\subsection{Sparse Cholesky}
+To solve $Ax = b$. Most research and base cases consider sparse symmetric positive definite matrices.  
+We use the decomposition $A = LL^T$, then solve sequentially as $Ly = b$, $L^Tx = y$.  
+Cholesky factorization, however, introduces \textbf{fill-in}. Consider the following code for Column-oriented Cholesky factorization.
+
+\begin{lstlisting}[style=cppstyle]
+for j = 1, n
+    for k = 1, j-1
+        for i = j, n {cmod(j,k)}
+            a[i][j] = a[i][j] - a[i][k] * a[j][k]
+    a[j][j] = sqrt(a[j][j])
+    for k = j+1, n {cdiv(j)}
+        a[k][j] = a[k][j] / a[j][j]
+\end{lstlisting}
+
+\textbf{Fill-in:} new nonzeros introduced in the factor as shown in figure~\ref{fig:fillins}.\\
+\begin{figure}[ht]
+    \centering
+    \includegraphics[width=0.5\linewidth]{images/10-parallel-algorithms/Fillin.png}
+    \caption{Fill-in}
+    \label{fig:fillins}
+\end{figure}
+\textbf{Permutation Matrix or Ordering:} To reduce fill or enhance stability, choose a permutation matrix $P$ so that the Cholesky factor $L'$ of $PAP^T$ has less fill than $L$.  
+Then solve: $L'y = Pb$, $L'^T z = y$, $x = P^T z$.  
+The fill can be predicted in advance using symbolic factorization.
+
+\textbf{Steps:}
+\begin{enumerate}
+    \item \textbf{Ordering:} Find a permutation $P$ of $A$. The ``natural'' ordering follows index order.  
+    A common heuristic is \emph{minimum degree ordering}—simple, effective, but difficult to parallelize.  
+    Another approach is \emph{nested dissection (divide-and-conquer)}. Find a separator $S$ of nodes whose removal splits the graph. Variables in each piece are numbered first, separator variables last, giving a bordered block diagonal structure. Applied recursively, this supports parallelism.
+    \item \textbf{Symbolic Factorization:} Build a data structure for the nonzero pattern of $L$ in $PAP^T$.
+    \item \textbf{Numerical Factorization:} Compute $PAP^T = LL^T$.
+    \item \textbf{Triangular Solve:} Solve $Ly = Pb$, $L^T z = y$, $x = P^T z$.
+\end{enumerate}
+
+\textbf{Parallelization of Sparse Cholesky:}  
+Most parallel algorithms rely on \textbf{elimination trees}.  
+Work associated with disjoint subtrees proceeds independently. The sequential steps still apply, but task assignment to processors is added.  
+
+\textbf{Parallel Nested Dissection:}  
+Nested dissection can be performed in parallel.  
+This produces elimination trees that can be exploited during factorization. However, parallelism arises mainly in later levels of dissection and applies to limited problem classes.
+
+\textbf{Nested Dissection Algorithm:}
+\begin{enumerate}
+    \item Use a graph partitioning heuristic to find a small edge separator.
+    \item Convert it into a small node separator.
+    \item Number separator nodes last.
+    \item Recursively apply the process.
+\end{enumerate}
+
+
+\subsubsection{Kernighan--Lin for Nested Dissection}
+We first form a random initial partition. An edge separator is obtained by applying the Kernighan--Lin (K--L) algorithm to divide the graph into two partitions $P_1$ and $P_2$.  
+Let $V_1 \in P_1$ be the set of nodes incident on at least one edge in the separator set. Similarly, let $V_2 \in P_2$.  
+Then:
+\begin{itemize}
+    \item $V_1 \cup V_2$: \emph{wide node separator},  
+    \item $V_1$ or $V_2$: \emph{narrow node separator},  
+\end{itemize}
+as described in~\cite{gilbert1987parallel}.
+
+\paragraph{Step 2: Mapping problems onto processors.}  
+Based on the elimination tree, different strategies can be used to map columns to processors.
+
+Two important algorithms are:
+\begin{itemize}
+    \item \textbf{Subtree-to-Subcube:}  
+    Select an appropriate set of $P$ subtrees of the elimination tree, say $T_0, T_1, \ldots, T_{P-1}$.  
+    Assign columns corresponding to $T_i$ to processor $P_i$.  
+    Where two subtrees merge into a single subtree, their processor sets are merged together and wrap-mapped onto the nodes/columns of the separator beginning at that point.  
+    The root separator is wrap-mapped onto the set of all processors.
+    
+    \item \textbf{Bin-Pack (Geist and Ng):}  
+    Subtree-to-Subcube mapping does not perform well for unbalanced trees.  
+    Instead, attempt to find disjoint subtrees and map them to $p$ bins using a \emph{first-fit-decreasing bin-packing} heuristic.  
+    Subtrees are processed in decreasing order of workloads, with each subtree placed into the currently lightest bin.
+    Let $\alpha$ denote the ratio of the heaviest bin load to the lightest bin load.  
+    If $\alpha \leq \gamma$, where $\gamma$ is a user-specified tolerance, stop.  
+    Otherwise, select the heaviest subtree from the heaviest bin, split it into subtrees, and remap the subtrees into bins using bin-packing.  
+    Repeat until either $\alpha \leq \gamma$ or the largest subtree cannot be split further.  
+    Load balance is thus controlled by $\gamma$.  
+    For the remaining nodes, from the roots of the subtrees to the root of the tree, apply wrap-mapping.
+\end{itemize}
+
+\noindent \textbf{Parallel Numerical Factorization – Submatrix Cholesky}
+
+\begin{algorithm}[H]
+\caption{Sparse submatrix-Cholesky factorization}
+\begin{algorithmic}[1]
+\For{$k=1$ to $n$}
+    \State cdiv($k$)
+    \For{$j \in \text{Struct}(K_{*k})$} \Comment{$T_{\text{sub}}(k)$}
+        \State cmod($j,k$)
+    \EndFor
+\EndFor
+\end{algorithmic}
+\end{algorithm}
+
+Here, $T_{\text{sub}}(k)$ is partitioned into various subtasks  
+\[
+T_{\text{sub}}(k,1), \ldots, T_{\text{sub}}(k,P),
+\]
+where
+\[
+T_{\text{sub}}(k,p) = \{\, cmod(j,k) \;|\; j \in \text{Struct}(L_{*k}) \cap mycols(p)\,\}.
+\]
+
+Definitions:
+\begin{itemize}
+    \item $mycols(p)$ – set of columns owned by processor $p$.
+    \item $map[k]$ – processor containing column $k$.
+    \item $procs(L_{*k}) = \{\, map[j] \mid j \in \text{Struct}(L_{*k}) \,\}$.
+\end{itemize}
+
+\begin{algorithm}[H]
+\caption{Parallel submatrix Cholesky}
+\begin{algorithmic}[1]
+\For{$j \in mycols(p)$}
+    \If{$j$ is a leaf node in $T(A)$}
+        \State cdiv($j$)
+        \State send $L_{*j}$ to processors in $procs(L_{*j})$
+        \State $mycols(p) \gets mycols(p) - \{j\}$
+    \EndIf
+\EndFor
+
+\While{$mycols(p) \neq \emptyset$}
+    \State receive any column of $L$, say $L_{*k}$
+    \For{$j \in \text{Struct}(L_{*k}) \cap mycols(p)$}
+        \State cmod($j,k$)
+        \If{column $j$ requires no more cmod’s}
+            \State cdiv($j$)
+            \State send $L_{*j}$ to processors in $procs(L_{*j})$
+            \State $mycols(p) \gets mycols(p) - \{j\}$
+        \EndIf
+    \EndFor
+\EndWhile
+\end{algorithmic}
+\end{algorithm}
+
+\noindent\textbf{Disadvantage:} Communication is not localized.
+
+
+\noindent \textbf{Parallel Numerical Factorization – Subcolumn Cholesky}
+
+\begin{algorithm}[H]
+\caption{Sparse column-Cholesky factorization}
+\begin{algorithmic}[1]
+\For{$j=1$ to $n$}
+    \For{$k \in \text{Struct}(L_{j*})$}
+        \State cmod($j,k$)
+    \EndFor
+    \State cdiv($j$)
+\EndFor
+\end{algorithmic}
+\end{algorithm}
+
+Here, $T_{\text{col}}(j)$ is partitioned into subtasks
+\[
+T_{\text{col}}(j,1), \ldots, T_{\text{col}}(j,P),
+\]
+where $T_{\text{col}}(j,p)$ aggregates into a single update vector every update vector $u(j,k)$ for which
+\[
+k \in \text{Struct}(L_{j*}) \cap mycols(p).
+\]
+
+Definitions:
+\begin{itemize}
+    \item $mycols(p)$ – set of columns owned by processor $p$.
+    \item $map[k]$ – processor containing column $k$.
+    \item $procs(L_{j*}) = \{\, map[k] \mid k \in \text{Struct}(L_{j*}) \,\}$.
+    \item $u(j,k)$ – scaled column accumulated into the factor column by cmod($j,k$).
+\end{itemize}
+
+\begin{algorithm}[H]
+\caption{Parallel subcolumn Cholesky}
+\begin{algorithmic}[1]
+\For{$j=1$ to $n$}
+    \If{$j \in mycols(p)$ or $\text{Struct}(L_{j*}) \cap mycols(p) \neq \emptyset$}
+        \State $u = 0$
+        \For{$k \in \text{Struct}(L_{j*}) \cap mycols(p)$}
+            \State $u \gets u + u(j,k)$
+        \EndFor
+        \If{$map[j] \neq p$}
+            \State send $u$ to processor $q = map[j]$
+        \Else
+            \State incorporate $u$ into factor column $j$
+            \While{any aggregated update column for $j$ remains unreceived}
+                \State receive another aggregated update column $u$
+                \State incorporate $u$ into factor column $j$
+            \EndWhile
+            \State cdiv($j$)
+        \EndIf
+    \EndIf
+\EndFor
+\end{algorithmic}
+\end{algorithm}
+
+This version has more uniform and less communication than the submatrix version, especially under subtree–subcube mapping.
+
+
+\noindent \textbf{Refined version – Compute-ahead fan-in}  
+
+The previous version can lead to processor idling due to waiting for aggregates for updating column $j$. To reduce idle time, updating column $j$ is mixed with \emph{compute-ahead} tasks:
+\begin{enumerate}
+    \item Aggregate $u(i,k)$ for $i > j$, for each completed column $j \in \text{Struct}(L_{j*}) \cap mycols(p)$.
+    \item Receive aggregate update column for $i > j$ and incorporate it into factor column $i$.
+\end{enumerate}
+
+
+
+\subsection*{Sparse Iterative Methods}
+
+Iterative methods for sparse systems have the advantage that they introduce \emph{no fill-ins}, unlike direct methods. However, their main disadvantages are:
+\begin{itemize}
+    \item They do not guarantee accurate solutions unless convergence criteria are satisfied.
+    \item The rate of convergence cannot always be predicted in advance.
+\end{itemize}
+
+\textbf{Parallel Jacobi, Gauss-Seidel, and SOR:}  
+For problems with a grid structure (e.g., 1D, 2D, etc.), the Jacobi method is easily parallelizable since each update depends only on the values from the previous iteration.  
+In contrast, Gauss-Seidel and Successive Over-Relaxation (SOR) rely on the most recent values, making them inherently sequential. To parallelize these methods, careful ordering of updates and synchronization among processors is required.
+
+One effective technique is \textbf{red-black ordering} (checkerboard ordering), particularly for 2D grids.  
+
+\begin{figure}[ht]
+    \centering
+    \includegraphics[width=0.5\linewidth]{images/10-parallel-algorithms/2dgridexam.png}
+    \caption{2D Grid example for iterative methods}
+    \label{fig:2dgridexamp}
+\end{figure}
+
+\textbf{Red-Black Ordering:}  
+In red-black ordering, alternate grid points are colored red and black in a checkerboard fashion. The red nodes are updated first (in parallel), followed by parallel updates of the black nodes.  
+
+\begin{figure}[ht]
+    \centering
+    \includegraphics[width=0.5\linewidth]{images/10-parallel-algorithms/2DRBorder.png}
+    \caption{2D grid example with Red-Black ordering}
+    \label{fig:2DRBord}
+\end{figure}
+
+This reordering improves parallelism but may affect the convergence behavior of the iterative method.
+
+
+\subsection*{Graph Coloring}
+
+A more general approach to parallelization is based on \textbf{graph coloring}. Multi-colored graph coloring can be used to parallelize both Gauss-Seidel/SOR iterations and triangular solves.
+
+\begin{itemize}
+    \item For Gauss-Seidel and SOR: Unknowns corresponding to nodes of the same color can be updated in parallel. Updates then proceed in successive steps equal to the number of colors.
+    \item For triangular solves: Graph coloring also enables parallelization. The minimum number of parallel steps required is equal to the \textit{chromatic number} of the symmetric dependency graph.
+\end{itemize}
+
+Let $P$ be the permutation matrix that reorders the system according to the chosen graph coloring. Then the system is solved color by color, where all unknowns corresponding to vertices of the same color are updated simultaneously.
+
+\begin{figure}[ht]
+    \centering
+    \includegraphics[width=0.75\linewidth]{images/10-parallel-algorithms/llTSmutlicolor.png}
+    \caption{Parallel triangular solve using multi-coloring}
+    \label{fig:llTSmutli}
+\end{figure}
+
+Thus, parallel triangular solves (and Gauss-Seidel iterations) are decomposed into steps equal to the number of colors in the graph.
+
+
+
+For further details in graph coloring refer~\cite{luby1985simple,jones1993parallel,kale1995efficient,gebremedhin2000scalable,gebremedhin2003graph}. For parallel algorithms for sparse linear systems refer~\cite{heath1991parallel}, for Reordering sparse matrices for parallel elimination refer~\cite{liu1989reordering,george1989evolution,gupta1995parallel,raghavan1998efficient,liu1989multifrontal,gupta2002highly}. Task scheduling for parallel sparse Cholesky factorization~\cite{geist1989task}. General Steps of sparse matrix factorization~\cite{heath1984sparse} (pages 429-435 till Kernighan Lin). For mapping refer~\cite{heath1984sparse} (pages 437-439, figures 9  and 10), ~\cite{geist1989task} (sections 3 and 4). For numerical factorization~\cite{heath1984sparse}.
+
+\subsection{Linear Systems with Tridiagonal Matrices}
+One of the important models for designing parallel algorithms is the \textbf{divide-and-conquer} paradigm. The main idea is to decompose a problem into smaller subproblems, solve them independently (often in parallel), and then combine the partial results to obtain the final solution. This approach works naturally for parallelization and is widely used in practice.  
+
+Various models of divide-and-conquer exist:
+\begin{itemize}
+    \item \textbf{Recursive sub-division:}  
+    A problem is divided recursively, solved locally, and merged back into a global result.  
+    Examples include merge sort, solving tridiagonal systems, and the Fast Fourier Transform (FFT).
+    
+    \item \textbf{Local compute -- merge/coordinate -- local compute:}  
+    Each process performs some computation locally, coordinates with other processes, and continues.  
+    Examples include prefix computations and sample sort.
+\end{itemize}
+
+\subsection*{Solving Linear Systems with Tridiagonal Matrices}
+
+We now consider solving a linear system as shown in the figure~\ref{fig:llsolLS} where the coefficient matrix is tridiagonal. A tridiagonal system has the form:
+\[
+g_i x_{i-1} + a_i x_i + h_i x_{i+1} = b_i, \quad 1 \leq i \leq n
+\]
+where $g_i$, $a_i$, and $h_i$ denote the sub-diagonal, diagonal, and super-diagonal entries respectively, and $b_i$ is the right-hand side.
+\begin{figure}[ht]
+    \centering
+    \includegraphics[width=0.5\linewidth]{images/10-parallel-algorithms/lltridiagexamp.png}
+    \caption{Parallel solution of linear system}
+    \label{fig:llsolLS}
+\end{figure}
+\paragraph{Odd-Even Reduction.}
+The key idea is to eliminate alternate variables (odd or even indexed) to reduce the system size by half at each step.
+\begin{itemize}
+    \item By expressing $x_{i-1}$ and $x_{i+1}$ in terms of $x_{i-2},x_i$ and $x_i,x_{i+2}$ respectively, we can rewrite the equation in terms of variables two steps apart:
+\[
+G_i x_{i-2} + A_i x_i + H_i x_{i+2} = B_i
+\]
+\begin{figure}[ht]
+    \centering
+    \includegraphics[width=0.5\linewidth]{images/10-parallel-algorithms/tridiagexamplemat.png}
+    \caption{Tridiagonal matrix}
+    \label{fig:tridiagexampmat}
+\end{figure}
+Thus, the tridiagonal system is reduced to one involving only even or odd indexed variables as shown in figure~\ref{fig:oddevenred}.
+\item We reorder the matrix to group even and odd equations:
+  \begin{itemize}
+      \item First half: even equations ($A_2, H_2$; then $G_4, A_4, H_4$; and so on).
+      \item Second half: odd equations ($A_1, H_1$; then $G_3, A_3, H_3$; and so on).
+  \end{itemize}
+
+\end{itemize}
+\begin{figure}[ht]
+    \centering
+    \includegraphics[width=0.5\linewidth]{images/10-parallel-algorithms/tridiagexamp.png}
+    \caption{Odd-Even Reduction}
+    \label{fig:oddevenred}
+\end{figure}
+As a result, a problem of size $n$ is split into two subproblems of size $n/2$ each. This process is called \textbf{odd-even reduction}. Repeating this recursively reduces the system size logarithmically.
+
+
+\paragraph{Parallelization Strategy.}
+In a parallel setting, each process is responsible for reducing a portion of the problem:
+\begin{itemize}
+    \item At each stage, a \textbf{representative process} is chosen for the domain. This process performs the odd-even reduction, splitting a system of size $i$ into two systems of size $i/2$.
+    \item These two subproblems are distributed to two different processes for further reduction.
+\end{itemize}
+
+\paragraph{Example.}
+Suppose we have $8$ processes to solve a problem of size $n$ as shown in figure~\ref{fig:tridiagsys}:
+\begin{itemize}
+    \item \textbf{Stage 0:} Process $1$ performs odd-even reduction on the original problem of size $n$, splitting it into two subproblems of size $n/2$, and distributes them to process $2$ and process $6$.
+    \item \textbf{Stage 1:} Processes $2$ and $6$ each reduce their $n/2$ problems to subproblems of size $n/4$, distributing them further.
+    \item This continues until, in the last stage, each process holds a subproblem of size $n/8$.
+\end{itemize}
+\begin{figure}[ht]
+    \centering
+    \includegraphics[width=0.5\linewidth]{images/10-parallel-algorithms/Tridiagsolve.png}
+    \caption{Parallelization for solving tridiagonal systems}
+    \label{fig:tridiagsys}
+\end{figure}
+\paragraph{Complexity.}
+For $p$ processes:
+\begin{itemize}
+    \item Each process eventually solves a problem of size $n/p$.
+    \item The number of stages required is $O(\log_2 p)$.
+    \item At each stage, two communications are needed (to send and receive the subproblems).
+\end{itemize}
+
+Thus, the divide-and-conquer solution of tridiagonal systems using odd-even reduction achieves parallel efficiency while keeping communication costs logarithmic in the number of processes.

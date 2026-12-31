@@ -1,0 +1,184 @@
+\section{Parallel Bioinformatics}
+Many large-scale applications in bioinformatics involve computationally intensive tasks such as sequence search, sequence alignment, and the construction of phylogenetic trees. These problems are fundamental in understanding relationships between biological sequences and structures. Importantly, many of the underlying operations can be trivially parallelized, making bioinformatics a natural application area for parallel computing.
+
+\subsection{Sequence Alignment/Comparison}
+Biological sequences are used to relate molecular structure and function to the underlying sequence information. \textbf{Sequence comparison} is one of the most fundamental operations in bioinformatics and is widely used to identify similarity between species. DNA and protein sequences can be represented as strings over a fixed alphabet of characters. For DNA, this alphabet consists of $\{A, C, G, T\}$, while protein sequences have a larger alphabet of amino acids.
+
+The primary goal is to align two sequences in such a way that characters from the sequences that correspond to the same position are matched as best as possible. However, biological sequences may have insertions, deletions, or mutations. Hence, alignment must handle these cases carefully.
+
+We now introduce a few important terms:
+\begin{itemize}
+    \item \textbf{Gaps:} These are introduced into either sequence in order to deal with missing characters or differences in length. A gap indicates that a character in one sequence is aligned with ``nothing'' in the other sequence.
+    \item \textbf{Scoring function:} This function is used to evaluate the quality of an alignment. Matches are rewarded, mismatches penalized, and gaps incur a penalty.
+    \item \textbf{Goal:} The objective is to find an alignment that maximizes the overall score as determined by the scoring function.
+    \item \textbf{Affine gap penalty function:} For a maximal consecutive sequence of $k$ gaps, the penalty is defined as $h+gk$. The intuition is that opening a new gap has a fixed penalty of $(h+g)$, while extending an already open gap is less costly, adding only $g$ per additional gap. Thus, consecutive gaps are penalized less severely than multiple isolated gaps.
+\end{itemize}
+
+For example, consider the sequences shown in Table~\ref{tab:exampseq}. Suppose the scoring function $f$ is defined as:
+\[
+f(c_1,c_2) =
+\begin{cases}
+    1, & \text{if } c_1 = c_2, \\
+    0, & \text{otherwise}.
+\end{cases}
+\]
+
+\begin{table}[ht]
+    \centering
+    \begin{tabular}{c|c|c|cc|cccc}
+        A & T & G & - & - & T & C & G & A\\
+        A & - & G & A & A & T & C & T & A\\
+        \hline
+        1 & -3 & 1 &  & -4 & 1 & 1 & 0 & 1\\
+    \end{tabular}
+    \caption{Example of Sequence Alignment}
+    \label{tab:exampseq}
+\end{table}
+
+Additionally, assume that the gap penalty for a gap sequence of length $k$ is $2+k$. Thus, if we compare the two sequences $ATG--TCGA$ and $A-GAATCTA$, we note:
+\begin{itemize}
+    \item At the first position, both sequences have the character $A$, giving a score of $1$.
+    \item A penalty arises from a gap sequence of length $k=1$. This yields a penalty of $2+k = 2+1=3$, which is subtracted from the score.
+    \item The alignment proceeds similarly for the remaining positions, accumulating matches and gap penalties as shown in Table~\ref{tab:exampseq}.
+\end{itemize}
+
+\subsection*{Algorithm}
+Consider two sequences:
+\[
+A = a_1 a_2 \ldots a_m, \quad B = b_1 b_2 \ldots b_n,
+\]
+with $m \leq n$. The sequential solution uses dynamic programming to find an optimal alignment of $A$ and $B$. Dynamic programming is suitable because the solution to a larger alignment problem can be expressed in terms of solutions to smaller subproblems via a recursive formulation.
+
+The following data structure is used: three tables $T_1$, $T_2$, and $T_3$, each of size $(m+1)\times(n+1)$. The meaning of each table is:
+\begin{itemize}
+    \item In table $T_1$, entry $(i,j)$ corresponds to the case where $a_i$ is aligned with $b_j$.
+    \item In table $T_2$, entry $(i,j)$ corresponds to the case where a gap ``$-$'' is aligned with $b_j$.
+    \item In table $T_3$, entry $(i,j)$ corresponds to the case where $a_i$ is aligned with a gap ``$-$''.
+\end{itemize}
+
+Thus, each $(i,j)$ entry in these tables represents the best score of an alignment involving the first $i$ characters of $A$ and the first $j$ characters of $B$, under the corresponding alignment conditions.
+
+\subsubsection{Table $T_1$}
+The $(i,j)$ entry of $T_1$ is defined as:
+\[
+T_1[i,j] = f(a_i,b_j) + \max
+\begin{cases}
+    T_1[i-1,j-1], \\
+    T_2[i-1,j-1], \\
+    T_3[i-1,j-1].
+\end{cases}
+\]
+
+This means that $T_1[i,j]$ represents the score obtained by aligning $a_i$ with $b_j$, plus the best possible alignment score for the prefixes $(a_1,\ldots,a_{i-1})$ and $(b_1,\ldots,b_{j-1})$. The maximum is taken over three possibilities: whether the last pair $(a_{i-1},b_{j-1})$ was aligned as $(a_{i-1},b_{j-1})$, $( -,b_{j-1})$, or $(a_{i-1},-)$.
+
+\subsubsection{Table $T_2$}
+The $(i,j)$ entry of $T_2$ is defined as:
+\[
+T_2[i,j] = \max
+\begin{cases}
+    T_1[i,j-1] - (g+h), \\
+    T_2[i,j-1] - g, \\
+    T_3[i,j-1] - (g+h).
+\end{cases}
+\]
+
+This corresponds to aligning $(-, b_j)$ along with the optimal alignment of $(a_1,\ldots,a_i)$ and $(b_1,\ldots,b_{j-1})$. The penalties reflect the fact that if the gap sequence is being extended, only $g$ is subtracted, whereas if a new gap is introduced, the larger cost of $(g+h)$ is applied.
+
+\subsubsection{Table $T_3$}
+The $(i,j)$ entry of $T_3$ is defined as:
+\[
+T_3[i,j] = \max
+\begin{cases}
+    T_1[i-1,j] - (g+h), \\
+    T_2[i-1,j] - (g+h), \\
+    T_3[i-1,j] - g.
+\end{cases}
+\]
+
+This corresponds to aligning $(a_i, -)$ along with the optimal alignment of $(a_1,\ldots,a_{i-1})$ and $(b_1,\ldots,b_j)$. The same affine gap penalty rule applies here as in $T_2$.
+
+\subsubsection{Initialization}
+The first row and column of each table are initialized to $-\infty$ (to indicate invalid alignments), except for the following cases:
+\begin{itemize}
+    \item $T_1[0,0] = 0$, since aligning two empty sequences has a score of zero.
+    \item $T_2[0,j] = h + gj$, which accounts for aligning the first $j$ characters of $B$ entirely with a gap sequence.
+    \item $T_3[i,0] = h + gi$, which accounts for aligning the first $i$ characters of $A$ entirely with a gap sequence.
+\end{itemize}
+
+\subsection*{Parallelism}
+In order to parallelize the algorithm, one must carefully analyze the data dependencies in the dynamic programming formulation.
+
+A natural approach is to compute the dynamic programming tables \emph{diagonal by diagonal} (also known as a diagonal scan). This works because the entries needed for computing any diagonal depend only on entries from the previous two diagonals. However, a drawback of diagonal scans is that some diagonals are very short, which means there is insufficient work to distribute across processors. As a result, processors may remain idle, leading to load imbalance.
+
+An alternative approach is to compute the tables \emph{row by row} or \emph{column by column}. This ensures that each row (or column) provides enough work to keep all processors busy.
+
+\subsubsection*{Row-by-Row Scan}
+In the row-based approach, the computation of row $i$ depends only on row $(i-1)$. Therefore, it is natural to distribute the tables along columns across processors. Specifically:
+\begin{itemize}
+    \item For tables $T_1$ and $T_3$, row $i$ depends only on the previous row $(i-1)$.
+    \item For table $T_2$, row $i$ depends both on row $(i-1)$ and on the values within the same row $i$. This introduces additional dependencies.
+\end{itemize}
+
+The computation proceeds as follows. After computing $T_1$ and $T_3$, the values of $T_2$ are computed using an auxiliary array $w[j]$:
+\[
+w[j] = \max
+\begin{cases}
+    T_1[i,j-1] - (g+h), \\
+    T_3[i,j-1] - (g+h).
+\end{cases}
+\]
+
+Then,
+\[
+T_2[i,j] = \max
+\begin{cases}
+    w[j], \\
+    T_2[i,j-1] - g.
+\end{cases}
+\]
+
+To simplify computation, define
+\[
+x[j] = T_2[i,j] + jg.
+\]
+This satisfies the recurrence:
+\[
+x[j] = \max
+\begin{cases}
+    w[j] + jg, \\
+    x[j-1].
+\end{cases}
+\]
+
+Thus, $x[j]$ can be computed using a prefix operation, which can be efficiently implemented in parallel using \texttt{MPI\_Scan}.
+
+\paragraph{Data Distribution:}
+\begin{itemize}
+    \item A one-dimensional block distribution along the columns is used for the tables $T_1, T_2$, and $T_3$, with each processor responsible for $n/p$ columns.
+    \item For sequence $B$: Each element $b_j$ is needed only when computing column $j$. Hence, a block distribution of $B$ is sufficient, where processor $P_i$ is assigned its corresponding segment of $n/p$ characters.
+    \item For sequence $A$: Each $a_i$ is needed by all processors simultaneously when row $i$ is being computed. To reduce space, $A$ is also distributed in blocks, but each processor broadcasts its block to all other processors when needed.
+\end{itemize}
+
+\paragraph{Communication:}
+When computing, note that:
+\begin{itemize}
+    \item $T_1[i,j]$ requires $T_1[i-1,j-1], T_2[i-1,j-1], T_3[i-1,j-1]$.
+    \item $w[j]$ requires $T_1[i,j-1], T_3[i,j-1]$.
+\end{itemize}
+Therefore, each processor must receive five elements from its preceding neighbor in order to compute its leftmost column.
+
+\paragraph{Complexity:}
+Let $t_l$ denote the latency per message and $t_b$ the time per word transferred. Computing each row takes
+\[
+O\left(\frac{n}{p} + (t_l + t_b)\log p\right),
+\]
+because of the prefix operation using a binary tree. Additionally, there are $p$ broadcasts for distributing segments of sequence $A$, each costing
+\[
+O\left((t_l + t_b\cdot m/p)\log p\right).
+\]
+Thus, for $m$ rows, the total time per processor is:
+\[
+O\left(\frac{mn}{p} + t_l(m+p)\log p + t_bm\log p\right).
+\]
+
+For further details refer~\cite{aluru2003parallel}.

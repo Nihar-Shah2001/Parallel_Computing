@@ -1,0 +1,284 @@
+\section{Parallel Fast Fourier Transform (FFT)}
+
+The FFT is defined as:
+\[
+Y[i] = \sum_{k=0}^{n-1} X[k]\omega^{ki}, \quad 0 \leq i < n
+\]
+where $\omega = e^{2\pi \iota /n}$ is called the \textit{twiddle factor}, which is a primitive $n$-th root of unity in the complex plane.
+
+\subsection*{Decomposition}
+We can manipulate the above equation as follows:
+\begin{align*}
+Y[i] &= \sum_{k=0}^{(n/2)-1} X[2k]\omega^{(2k)i} + \sum_{k=0}^{(n/2)-1} X[2k+1]\omega^{(2k+1)i} \\
+&= \sum_{k=0}^{(n/2)-1} X[2k]\big(\omega^2\big)^{ki} + \omega^i \sum_{k=0}^{(n/2)-1} X[2k+1]\big(\omega^2\big)^{ki}.
+\end{align*}
+
+Let us define the $(n/2)$-th root of unity as:
+\[
+\tilde{\omega} = e^{2\pi \iota /(n/2)} = \omega^2.
+\]
+
+Thus,
+\[
+Y[i] = \sum_{k=0}^{(n/2)-1} X[2k]\tilde{\omega}^{ki} + \omega^i \sum_{k=0}^{(n/2)-1} X[2k+1]\tilde{\omega}^{ki}.
+\]
+
+This reduces the problem into two $(n/2)$-point DFTs (even-indexed and odd-indexed terms).
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.75\linewidth]{images/10-parallel-algorithms/seqfft.png}
+    \caption{Sequential FFT decomposition – quick review.}
+    \label{fig:seqfftrev}
+\end{figure}
+Figure~\ref{fig:seqfftrev} illustrates the signal flow graph of the Cooley–Tukey FFT algorithm for $n=8$. The diagram represents the decomposition of the $8$-point Discrete Fourier Transform (DFT) into smaller DFTs, showing explicitly how the computations are structured.
+
+\begin{itemize}
+    \item The inputs $X(0), X(1), \ldots, X(7)$ appear on the left-hand side of the figure.
+    \item The outputs $Y(0), Y(1), \ldots, Y(7)$ are shown on the right-hand side. These are the final frequency-domain coefficients after the FFT is completed.
+    \item Each vertical stage corresponds to one level of decomposition. Since $n=8$, the FFT has $\log_2 8 = 3$ stages.
+\end{itemize}
+
+At each stage:
+\begin{enumerate}
+    \item Pairs of inputs are combined using \textit{butterfly operations}. A butterfly takes two values, adds them, and subtracts them, with one of the results multiplied by a twiddle factor.
+    \item The twiddle factors $W_n^k = e^{-\frac{2\pi i}{n}k}$ appear as labels on the edges. These represent the complex phase multiplications that occur in each butterfly.
+    \item For $n=8$, the twiddle factors are powers of $W_8 = e^{-2\pi i/8}$, specifically $W_8^0, W_8^1, \ldots, W_8^7$.
+\end{enumerate}
+
+More explicitly:
+\begin{itemize}
+    \item In the \textbf{first stage}, the input sequence is split into even and odd indexed elements. Each pair undergoes a butterfly operation, producing intermediate results.
+    \item In the \textbf{second stage}, the size-$4$ subproblems are decomposed further into size-$2$ subproblems. Twiddle factors $W_8^k$ appear, introducing the complex phase multiplications.
+    \item In the \textbf{third stage}, the final butterflies are performed. The results are combined with the correct twiddle factors to form the outputs $Y(i)$.
+\end{itemize}
+
+Thus, the figure visually captures the recursive decomposition:
+\[
+8 \;\text{point FFT} \;\;\longrightarrow\;\; 2 \times 4 \;\;\longrightarrow\;\; 4 \times 2,
+\]
+with a total of $\frac{n}{2}\log_2 n = 12$ butterfly operations for $n=8$, instead of the $n^2 = 64$ operations required by direct DFT computation.
+
+This decomposition shows how the FFT achieves its efficiency by reusing partial results and systematically applying twiddle factor multiplications at each stage.
+
+\subsection*{Sequential Recursive FFT}
+The recursive FFT algorithm is as follows:
+
+\begin{algorithm}[H]
+\caption{Sequential FFT – recursive solution}
+\label{alg:seqfft}
+\begin{algorithmic}[1]
+\Procedure{R\_FFT}{$X, Y, n, \omega$}
+    \If{$n=1$}
+        \State $Y[0] \gets X[0]$
+    \Else
+        \State \Call{R\_FFT}{$(X[0],X[2],\ldots,X[n-2]), \; Q, \; n/2, \; \omega^2$}
+        \State \Call{R\_FFT}{$(X[1],X[3],\ldots,X[n-1]), \; T, \; n/2, \; \omega^2$}
+        \For{$i=0$ to $n-1$}
+            \State $Y[i] \gets Q[i \bmod (n/2)] + \omega^i T[i \bmod (n/2)]$
+        \EndFor
+    \EndIf
+\EndProcedure
+\end{algorithmic}
+\end{algorithm}
+
+\subsection*{Sequential Iterative FFT}
+The iterative FFT algorithm can be expressed as:
+
+\begin{algorithm}[H]
+\caption{Sequential FFT – iterative solution}
+\label{alg:itrseqfft}
+\begin{algorithmic}[1]
+\Procedure{ITERATIVE\_FFT}{$X, Y, n$}
+    \State $r \gets \log_2 n$
+    \For{$i=0$ to $n-1$}
+        \State $R[i] \gets X[i]$
+    \EndFor
+    \For{$m=0$ to $r-1$}
+        \For{$i=0$ to $n-1$}
+            \State $S[i] \gets R[i]$
+        \EndFor
+        \For{$i=0$ to $n-1$}
+            \Comment{Let $(b_0 b_1 \ldots b_{r-1})$ be binary representation of $i$}
+            \State $j \gets (b_0 \ldots b_{m-1} \; 0 \; b_{m+1} \ldots b_{r-1})$
+            \State $k \gets (b_0 \ldots b_{m-1} \; 1 \; b_{m+1} \ldots b_{r-1})$
+            \State $R[i] \gets S[j] + S[k] \cdot \omega^{(b_m b_{m-1}\ldots b_0 \; 0 \ldots 0)}$
+        \EndFor
+    \EndFor
+    \For{$i=0$ to $n-1$}
+        \State $Y[i] \gets R[i]$
+    \EndFor
+\EndProcedure
+\end{algorithmic}
+\end{algorithm}
+
+
+\subsection*{Example of $\omega$ Calculation}
+For a given $m$ and $i$, the power of $\omega$ is computed by reversing the order of the $(m+1)$ most significant bits of $i$ and padding them with $0$’s to the right.
+
+\begin{table}[H]
+    \centering
+    \begin{tabular}{c|cccccccc}
+        $m \backslash i$ & 0 & 1 & 2 & 3 & 4 & 5 & 6 & 7 \\
+        \hline
+        0 & 000 & 000 & 000 & 000 & 100 & 100 & 100 & 100 \\
+        1 & 000 & 000 & 100 & 100 & 010 & 010 & 110 & 110 \\
+        2 & 000 & 100 & 010 & 110 & 001 & 101 & 011 & 111 \\
+    \end{tabular}
+    \caption{Example of $\omega$ power calculation from bit-reversal.}
+    \label{tab:fft-omega}
+\end{table}
+
+\subsection*{Binary Exchange FFT}
+In the \textit{binary exchange} algorithm, processes are identified using binary labels.  
+Let $d$ be the number of bits required to represent processes, and $r$ the number of bits to represent the elements. The $d$ most significant bits (MSBs) of an element index $i$ indicate the process to which that element belongs.  
+
+\begin{itemize}
+    \item Only the first $d$ of the $r$ iterations require inter-process communication. 
+    \item In a given iteration $m$, a process $i$ communicates with exactly one other process. This partner process is determined by flipping the $(m+1)$-th MSB of $i$. 
+    \item The algorithm proceeds by progressively exchanging data between pairs of processes, until all necessary FFT stages are completed.
+\end{itemize}
+
+The total parallel execution time is given by:
+\[
+T_{\text{bin-ex}} = \frac{n}{P}\log N + \log(P)\,l + \frac{n}{P}\log P \,(b),
+\]
+where:
+\begin{itemize}
+    \item $n$ = total number of data points,
+    \item $P$ = number of processes,
+    \item $l$ = communication latency,
+    \item $b$ = cost per data unit (inverse bandwidth).
+\end{itemize}
+
+\begin{figure}[ht]
+    \centering
+    \includegraphics[width=0.6\linewidth]{images/10-parallel-algorithms/binaryexchangefft.png}
+    \caption{Binary Exchange FFT}
+    \label{fig:Binaryexc}
+\end{figure}
+
+\subsection*{2D Transpose FFT}
+In the \textit{2D transpose method}, the $n$ elements are arranged in a $\sqrt{n} \times \sqrt{n}$ grid. Processes are distributed along columns:
+\begin{itemize}
+    \item $p$ processes are arranged along the columns.
+    \item Each process owns $\sqrt{n}/p$ columns.
+    \item Each process performs $\sqrt{n}/p$ FFTs of size $\sqrt{n}$ each along its columns.
+    \item After this, a global transpose step redistributes data so that FFTs can be computed along the other dimension.
+\end{itemize}
+
+The parallel runtime is:
+\[
+T_{\text{2D}} = 2 \cdot \frac{\sqrt{n}}{p}\sqrt{n}\log \sqrt{n} \;+\; (p-1)I \;+\; \frac{n}{p}(b).
+\]
+
+This decomposition is illustrated in Figures~\ref{fig:P1FFT}, \ref{fig:P2trans}, and \ref{fig:P3fft}:
+
+\begin{figure}[H]
+    \centering
+    \begin{subfigure}[b]{0.3\linewidth}
+        \centering
+        \includegraphics[width=\linewidth]{images/10-parallel-algorithms/p1FFT.png}
+        \caption{Phase 1: FFTs along columns}
+        \label{fig:P1FFT}
+    \end{subfigure}
+    \hfill
+    \begin{subfigure}[b]{0.3\linewidth}
+        \centering
+        \includegraphics[width=\linewidth]{images/10-parallel-algorithms/P2trans.png}
+        \caption{Phase 2: Transpose of data}
+        \label{fig:P2trans}
+    \end{subfigure}
+    \hfill
+    \begin{subfigure}[b]{0.3\linewidth}
+        \centering
+        \includegraphics[width=\linewidth]{images/10-parallel-algorithms/P3FFT.png}
+        \caption{Phase 3: FFTs along new columns after transpose}
+        \label{fig:P3fft}
+    \end{subfigure}
+    \caption{Three-phase FFT process}
+    \label{fig:ThreePhaseFFT}
+\end{figure}
+
+\subsection*{3D Transpose FFT}
+In the \textit{3D transpose method}, the $n$ elements are arranged in a 3D cube of size $n^{1/3}\times n^{1/3}\times n^{1/3}$. Processes are organized as a $\sqrt{p}\times \sqrt{p}$ grid.
+
+\subsection*{Example: Parallel FFT using 3D Transpose Method}
+
+To illustrate the working of the 3D transpose FFT, let us consider a simple example.
+
+\paragraph{Setup.}  
+Suppose we want to compute a $n=64$-point FFT using $p=16$ processes.  
+\begin{itemize}
+    \item The data is arranged in a $n^{1/3} \times n^{1/3} \times n^{1/3}$ cube, i.e.,
+    \[
+    64^{1/3} = 4 \quad \Rightarrow \quad 4\times 4 \times 4 \text{ cube}.
+    \]
+    \item The processes are organized as a $\sqrt{p} \times \sqrt{p}$ grid:
+    \[
+    \sqrt{16} = 4 \quad \Rightarrow \quad 4 \times 4 \text{ process grid}.
+    \]
+    Each process initially holds a sub-block of the data cube of size:
+    \[
+    \frac{n}{p} = \frac{64}{16} = 4 \text{ elements}.
+    \]
+\end{itemize}
+
+\paragraph{Step 1: Local FFTs along the first dimension.}  
+Each process performs FFTs along the local rows it owns in its sub-block.  
+For example, if process $(1,2)$ stores elements from a sub-block of the cube, it performs $1$D FFTs of length $4$ on its assigned rows.
+
+\paragraph{Step 2: First transpose.}  
+After computing row FFTs, the data is redistributed so that each process now holds complete ``columns'' of size $4$ (instead of rows). This requires an **all-to-all communication among processes along one dimension** of the process grid.  
+Each process exchanges $\frac{n}{p}$ elements with $\sqrt{p}-1$ other processes in its row.
+
+\paragraph{Step 3: Local FFTs along the second dimension.}  
+Now, each process performs FFTs along the second dimension (columns). Again, these are local $1$D FFTs of length $4$.  
+
+\paragraph{Step 4: Second transpose.}  
+A second \textbf{all-to-all communication} is performed, this time among processes along the other dimension of the process grid.  
+This ensures that each process ends up with contiguous data along the third dimension.
+
+\paragraph{Step 5: Local FFTs along the third dimension.}  
+Finally, each process performs local $1$D FFTs of length $4$ along the third dimension of its sub-block.  
+
+\paragraph{Final result.}  
+At this stage, all processes collectively hold the complete 64-point FFT result, distributed across the process grid.
+
+\paragraph{Summary of the example.}  
+\begin{itemize}
+    \item Local computation: three stages of $1$D FFTs of size $4$, performed on $\frac{n}{p}=4$ elements per process.
+    \item Communication: two transpose steps, each involving $\sqrt{p}=4$ processes along a row or column of the process grid.
+    \item Runtime for this configuration:
+    \[
+    T_{3D} = \frac{n}{p}\log n \,(c) + 2(\sqrt{p}-1)(I) + 2\frac{n}{p}(b) 
+           = 24c + 6I + 8b.
+    \]
+\end{itemize}
+This demonstrates the balance between computation (local FFTs) and communication (transpose steps) in the 3D transpose method.
+
+The parallel runtime is:
+\[
+T_{\text{3D}} = \frac{n}{p}\log n \,(c) + 2(\sqrt{p}-1)(I) + 2\frac{n}{p}(b),
+\]
+where $c$ represents the cost of local computation.
+
+\subsection*{General $q$-Dimensional Transpose}
+For a general $q$-dimensional partitioning, the parallel runtime is:
+\[
+T_{q\text{-D}} = \frac{n}{p}\log n + (q-1)\big(p^{1/(q-1)}-1\big)I + (q-1)\frac{n}{p}b.
+\]
+
+\begin{itemize}
+    \item As $q$ increases, the time due to \textbf{latency} decreases, while the time due to \textbf{bandwidth} increases. 
+    \item In practice, only 2D and 3D transpose methods are feasible, since higher-dimensional mappings impose strong restrictions on $n$ and $p$.
+\end{itemize}
+
+\subsection*{Choice of Algorithm}
+\begin{itemize}
+    \item \textbf{Binary Exchange:} low latency cost, but high bandwidth usage.
+    \item \textbf{2D Transpose:} higher latency cost, but reduced bandwidth usage.
+    \item \textbf{Higher-Dimensional Transposes:} trade-offs between binary exchange and 2D transpose.
+\end{itemize}
+
+Thus, the optimal choice of algorithm depends on the problem size, the number of processes, and the relative costs of latency ($I$) and bandwidth ($b$). On small machines, different strategies may outperform one another depending on the communication-to-computation ratio.

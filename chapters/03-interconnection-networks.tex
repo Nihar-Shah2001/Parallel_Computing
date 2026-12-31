@@ -1,0 +1,298 @@
+\chapter{Interconnection networks for a Parallel Computer}
+Interconnection networks for a parallel computer provide mechanisms for data transfer between processing nodes or between
+processor and memory modules. A black-box view of interconnection network consists of n inputs and m outputs. Interconnections networks are build using links and switches.\textbf{Links} are set of wires 
+or fibres for carrying information. They limit the speed of propagation because of capacitive coupling, attenuation of signal strength 
+which are a function of length of link. \textbf{Switch: }A switch maps input ports to output ports. Degree of a switch is the total number of ports on a switch.
+It supports internal buffering when output ports are busy and allows Routing (to alleviate congestion on Network) and 
+multicast (same output on multiple ports). There are two type of networks:
+\begin{itemize}
+    \item Static/Direct Networks - It is point to point communication links among the processing nodes Example: Hypercube, Mesh, Torus, etc.
+    \item Dynamic/Indirect Networks - They are connected by switches linking processing nodes and memory banks. Example: Crossbar, Omega, etc.
+\end{itemize}
+The classification is as shown in figure \ref{fig:class_network}. The diagram on the left shows a Static Network and the diagram on the right shows Indirect Network.
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.8\textwidth]{images/03-interconnection-networks/class_network.png}
+    \caption{Classification of Interconnection Network}
+    \label{fig:class_network}
+\end{figure}
+
+\section{Network Topology}
+Network topology is evaluated broadly in terms of cost and scalability with performance.
+\subsection{Bus-based networks}
+It is a shared medium that is common to all node. They are scalable in cost but unscalable in terms of performance.
+The cost of the network is thus proportional to the number of nodes p, thus scales as $\mathcal{O}(p)$. The distance between any two nodes in the network is constant $\mathcal{O}(1)$.
+Since they broadcast information among nodes, there is a little overhead associated with broadcast compared to point to point message transfer.
+The bounded bandwidth places limitation on the overall performance of the network. Example: Intel Pentium and Sun Enterprise servers. The demands for bandwidth can be reduced by cache for
+each node i.e. Private data, thus, only remote data is to be accessed through the bus.
+This is as shown in figure \ref{fig:bus}.
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.8\textwidth]{images/03-interconnection-networks/bus.png}
+    \caption{Bus-based Network}
+    \label{fig:bus}
+\end{figure}
+The figure at the top shows a bus-based interconnects with no local caches.
+The figure at the bottom shows a bus-based interconnects with local memory/caches.
+
+\subsection{Cross-bar Networks}
+Consider the figure \ref{fig:crossbar}. It connects p processors to b memory banks.
+It is a non-blocking network i.e. the connection of a processing node to a memory bank does not block the connection
+of any other processing nodes to other memory banks. 
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.8\textwidth]{images/03-interconnection-networks/crossbar.png}
+    \caption{Cross-bar Network}
+    \label{fig:crossbar}
+\end{figure}
+The total number of switching nodes is $\Theta(pb)$. Generally, $b>p$ so that 
+all the processors can access some memory bank. Thus as p is increased, the complexity of switching network 
+grows as $\Omega(p^2)$. Thus, as number of processing nodes becomes large, switch complexity is difficult to realize
+at high data rates. Thus, Cross bar networks are not scalable in terms of cost but are scalable in terms of performance.
+
+\subsection{Multistage Network}
+Consider the figure \ref{fig:multistage}. It lies between crossbar and bus network topology.
+It is more scalable than bus in terms of performance and more scalable than cross bar in terms of cost.
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.8\textwidth]{images/03-interconnection-networks/multistage.png}
+    \caption{Multistage Network}
+    \label{fig:multistage}
+\end{figure}
+\textbf{Omega Network} is a type of multistage network with p number of inputs (p processing node), 
+p number of outputs (p memory banks) and log(p) number of stages each consisting of p/2 switches. At any consecutive intermediate stage, 
+a link exists between input i and output j according to the following interconnection pattern:
+%Write a multi line if else equatoin
+\begin{equation}
+    \text{j} = 
+    \begin{cases}
+        2i & 0\leq i\leq p/2-1 \\
+        2i+1-p & p/2\leq i\leq p-1
+    \end{cases}
+\end{equation}
+This is called a perfect shuffle i.e. left rotation on binary representation of i to obtain j.
+In order to understand, consider the example shown in the figure \ref{fig:shuffle}. The figure shows a perfect shuffle interconnection for eight inputs and outputs.
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.8\textwidth]{images/03-interconnection-networks/shuffle.png}
+    \caption{A perfect shuffle interconnection for eight inputs and outputs}
+    \label{fig:shuffle}
+\end{figure}
+Starting from the first input 000. It should be connected to the output obtained on left rotating the input i.e. 000. 
+Thus, as can be clearly seen in the figure it is connected to 000. Similarly, the second input 001 should be connected to the output obtained on left rotating the input i.e. 010.
+Thus, as can be clearly seen in the figure it is connected to 010. Similarly, the third input 010 should be connected to the output obtained on left rotating the input i.e. 100. 
+It can been seen that there is a connection for 010 to 100 and so on for all the inputs till 111 whose left rotation will be 111 and hence a connection between 111 to 111.
+Switching nodes can be in either of the two configurations pass thorugh or cross-over as shown in the figure 
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.8\textwidth]{images/03-interconnection-networks/switching.png}
+    \caption{Pass-through and Cross-over configuration of Switching Nodes}
+    \label{fig:switching}
+\end{figure}
+In figure \ref{fig:switching} the figure on the left shows pass-through configuration of a switching node in which the inputs are sent straight to outputs
+and the figure on the right shows cross-over configuration of a switching node in which the inputs are crossed over and sent out.
+
+Now, the number of switches required in each stage is p/2 as a switching element takes two inputs and return two outputs. Thus, 
+since there are p inputs, p/2 switches are required in each stage. Thus, the total number of switches required is log(p) * p/2 = $\Theta(plog(p))$.
+Recall, that the number of switches required in complete cross bar network scaled as $\Theta(p^2)$ and the number of switching nodes in case of a bus-based network
+scaled as $\Theta(p)$. Thus, $\Theta(p)<\Theta(p \log p)<\Theta(p^2)$. This, proves that the 
+multistage network is more scalable than the cross bar network in terms of cost and more scalable than the bus network in terms of performance. \\
+\\
+\textbf{Omega Network}\\
+Consider the complete omega network as shown in the figure \ref{fig:omega}.
+We now understand the routing scheme of the omega network.
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.8\textwidth]{images/03-interconnection-networks/omega.png}
+    \caption{Omega Network}
+    \label{fig:omega}
+\end{figure}
+Let s be the binary representation of processors that need to write some data to bank t.
+Now the bits are written in the binary representation. The most significant bit is the left most bit and the least 
+significant bit is the right most bit. Now the routing scheme works as follows, at the first switching node, if the most
+significant bits of s and t are the same, then the data is routed in pass-through mode. If bits are different than the data is routed through
+cross-over mode. At the second switching node, if the second most significant bits of s and t are the same, then the data is routed in pass-through mode.
+If bits are different than the data is routed through cross-over mode. This is done for all the bits of s and t, by repeating over 
+next switching stage using the next most significant bit. In this way, it uses all log p bits in the binary representation of s and t.
+
+For example, consider a message to be passed from 010 to 111.
+As shown in the figure \ref{fig:omega} by dashed lines. As the message reaches the first switching elements because the most significant bits of 010 and 111 are different
+the message is routed through cross-over mode. As the message reaches the second switching elements because the second most significant bits of 010 and 111 are the same it 
+is routed through pass-through mode. As the message reaches the third switching elements because the third most significant bits of 010 and 111 are different 
+the message is routed through cross-over mode. Thus, the message is passed from 010 to 111. \\
+Consider another example, consider a message to be passed from 110 to 100. 
+As shown in the figure \ref{fig:omega} by solid lines. As the message reaches the first switching elements because the most significant bits of 110 and 100 are the same
+the message is routed through pass-through mode. As the message reaches the second switching elements because the second most significant bits of 110 and 100 are different it
+is routed through cross-over mode. As the message reaches the third switching elements because the third most significant bits of 110 and 100 are the same
+the message is routed through pass-through mode. Thus, the message is passed from 110 to 100.\\
+Now consider the case where both of the messages in the above examples were to be passed from 010 to 100 and 110 to 111 simultaneously.
+As shown in the figure \ref{fig:omega} by solid and dashed lines. In the case when the processor two and six are communicating simultaneously
+then one may disallow access to another memory bank the another processor. This is because they have a common link in the routing scheme shown by AB in the figure \ref{fig:omega}.
+This property is called \textbf{blocking networks}.
+
+\subsection{Completely Connected Networks}
+In this, each node has a direct communication link to every other node in the network. A node can send a message to another node
+in a single step, since a communication link exists between them. 
+It is a static counter part of crossbar switching networks as the connection between any input/output pair does not block communication between any other pair.
+For example, a completely connected network of eight nodes is as shown in the figure \ref{fig:complete}.
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.6\textwidth]{images/03-interconnection-networks/completelyconnected.png}
+    \caption{Completely Connected Network}
+    \label{fig:complete}
+\end{figure}
+
+\subsubsection{Star Connected Network/Star Topology}
+In this, all the nodes are connected to a central node. The central node acts as a switch to connect the nodes.
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.4\textwidth]{images/03-interconnection-networks/star.png}
+    \caption{Star Connected Network}
+    \label{fig:star}
+\end{figure}
+As shown in the figure \ref{fig:star}. Every other processor has a communication link connecting it to this processor. It is thus similar to 
+a shared bus. Here, the central processor thus acts as a bottleneck.
+
+\subsection{Linear Arrays, Meshes and k-d Meshes}
+Linear arrays are as shown in figure \ref{fig:linear}. It is a one-dimensional array of processing nodes. Each node is connected to its immediate neighbours.
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.6\textwidth]{images/03-interconnection-networks/lineararrays.png}
+    \caption{Linear Array}
+    \label{fig:linear}
+\end{figure}
+As shown in the figure \ref{fig:linear} there are two possible cases, the left figure shows a linear array with no wraparound links. It is a 
+static network in which each node (except the two nodes at the ends) has two neighbors, one each to its left and right.
+The right figure shows a linear array with wraparound links also called a 1D torus. The wraparound links connect the last node to the first node and the first node to the last node.
+The ring has a wraparound connection between the extremities of linear array. Each node has two neighbors in this case.\\
+\textbf{2D Mesh}\\
+It is a linear array extended to 2D as shown in the figure \ref{fig:2dmesh}
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.8\textwidth]{images/03-interconnection-networks/mesh.png}
+    \caption{Mesh}
+    \label{fig:2dmesh}
+\end{figure}
+It has $\sqrt{p}$ nodes in each direction. As shown in the figure there are three possible cases for a 2D mesh.
+The leftmost figure shows a 2D mesh with no wraparound links. In this each (i,j) node is connected to (i+1,j),(i,j+1),(i-1,j),(i,j-1).
+It can be laird out in 2D space. A variety of regulatory structure computations map naturally to 2D. 2D mesh were often used as interconnects in parallel machines.\\
+The middle figure shows a 2D mesh with wraparound links. It is also called a 2D Tori.\\
+The rightmost figure is a 3D Cube with no wraparound which is a generalization of 2D mesh to 3D. In this, each node is connected to six other nodes, 
+two along each of the three dimensions. 3D simulations can be mapped naturally to 3D.\\
+\textbf{General Class of k-d meshes}\\
+It is a class of topologies with d dimensions and k nodes along each dimension. Thus, in total kd nodes.
+A 1D linear arrays is a special case of a k-d mesh with d=1. A 2D mesh is a special case of a k-d mesh with d=2.
+A hypercube has two nodes along each dimensions and has $\log_2 p$ dimensions. It is thus, written as 2-log mesh.
+A d-dimensional hypercube is constructed by connection two (d-1) dimensional hypercube as shown in the figure \ref{fig:hypercube}.
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.8\textwidth]{images/03-interconnection-networks/hypercube.png}
+    \caption{Hypercube}
+    \label{fig:hypercube}
+\end{figure}
+The hypercubes follow a numbering scheme which is useful later on for writing many parallel algorithms. 
+Number the nodes then place the two d-1 dimensional (p/2 nodes) hypercubes side by side. Prefix one with 0 and the other with 1.
+\textbf{Property: The minimum distance between two nodes is given by the number of bits that are different in two labels}. For example,
+0110 and 0101 are different in two bits. the third and fourth place bits. Thus, the minimum distance between them is two link apart. This property can 
+be used for deriving parallel algorithms for hypercube architecture.
+A 4D hypercube with 16nodes is as shown in the figure \ref{fig:4dhypercube}
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.8\textwidth]{images/03-interconnection-networks/4dhypercube.png}
+    \caption{4D Hypercube}
+    \label{fig:4dhypercube}
+\end{figure}
+
+\subsection{Tree Based Networks}
+It is a hierarchical network. It is a tree with a root node and each node has a parent and children
+as shown in the figure \ref{fig:tree}.
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.6\textwidth]{images/03-interconnection-networks/tree.png}
+    \caption{Tree Based Network}
+    \label{fig:tree}
+\end{figure}
+Note that there is only one path between any pair of nodes.
+IN the figure \ref{fig:tree}, the left figure shows a Static Tree Network where each processing element is at 
+each node of the tree. The right figure shows a Dynamic Tree Network where the nodes at intermediate level
+are switching nodes, and the leaf nodes are processing elements.\\
+\textbf{Routing: }Source sends the message up the tree until it reaches the node at the root of the smallest sub tree containing both the 
+source and destination nodes. Then the message is routed down the tree towards the destination node.
+At higher levels of tree, example, nodes in left sub tree of a node communicate with nodes in right tree, root node must handle all the messages. This leads to
+communication bottleneck. It is solved by dynamic tree called Fat Tree as shown in figure \ref{fig:fattree} by increasing the number of connection links and switching nodes close to the root.
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.8\textwidth]{images/03-interconnection-networks/fattree.png}
+    \caption{Fat Tree with 16 Processing Nodes}
+    \label{fig:fattree}
+\end{figure}
+The processors are arranged in leaves and all the other nodes correspond to switches. Note that here the property that 
+the number of links from a node to a children is equal to the number of links from the node to its parent. Thus, the edges become fatter as we traverse up.
+Now any pair of processors can communicate without contention : non-blocking network. It has a constant bisection bandwidth networks as 
+the number of links crossing the bisection is constant. As shown in the example figure \ref{fig:fattree} a two level fat tree has a diameter of four.
+\section{Evaluating Static Networks}
+The performance of a static network is evaluated in terms of cost, performance and scalability.
+\subsection{Diameter} 
+The diameter of a network is the maximum distance between any two processing nodes in the network. The distance between 
+any two processing nodes is defined as the shortest path (in terms of number of links) between them. 
+For example, the diameter of a completely connected network is 1 and of the star-connected network is two. The diameter of 
+a ring network is $\lfloor p/2 \rfloor$. The diameter of a 2D mesh without wraparound connection is $2(\sqrt{p}-1)$.
+The diameter of a 2D mesh with wraparound connection is $2\lfloor\sqrt{p}/2\rfloor$.
+The diameter of a complete binary tree is $2\log(\frac{p+1}{2})$ because two communicating nodes may be in separate subtree of the root node and a message might have to travel
+all the way to the root and then down the other subtree.
+
+\subsection{Connectivity}
+The connectivity of a network is a measure of the multiplicity of paths between any two processing nodes. A network with high connectivity is desirable since it lowers latency of communication resources.\\
+\textbf{Arc Connectivity of the network: }The minimum no. of arcs that must be removed from the network to break it into two disconnected network. 
+For example, Arc connectivity of Linear array, tree star connected networks is 1. 
+For rings, 2D meshes without wraparound is 2. It is 4 for 2D meshes with wraparound. It is d for d-dimensional hyper cubes.
+
+\subsection{Bisection Width and Bisection Bandwidth}
+\textbf{Bisection Width: }The bisection width of a network is defined as the minimum no. of communication links that must be remove to partition into
+two equal halves. For example, bisection width of ring=2. Bisection width of 2D p node mesh without wraparound = $\sqrt{p}$. For a 2D mesh with wraparound bisection 
+width = $2\sqrt{p}$. Bisection width of a hypercube, but deconstructing the connection we did to get from $2(d-1)$ dimensional hypercube to 1d dimensions hypercube. Hence, 
+p/2 nodes to be cut to separate into two subcubes.\\
+\textbf{Channel Width: } No. of bits that can be communicated simultaneously over a link connecting two nodes. Channel width = no. of physical wires in each communication link.
+\textbf{Channel rate: }The peak rate at which a single physical wire can deliver bits is called the channel rate.\\
+\textbf{Channel bandwidth: }Peak rate at which data can be communicated between the ends of a communication link.
+Thus, 
+\begin{equation}
+    \text{Channel bandwidth} = \text{Channel Width} \times \text{Channel rate}
+\end{equation}
+
+\textbf{Bisection bandwidth: }The minimum volume of communication allowed between any two halves of the network.
+\begin{equation}
+    \text{Bisection bandwidth/Cross section bandwidth} = \text{Bisection Width} \times \text{Channel width}
+\end{equation}
+It is also a measure of cost as it provides a lower bound on areas in 2D packing and volume in 3D.
+Say bisection width =w, lower bound on area in 2D packaging gives $\Theta(w^2)$ and for volume in 3D packaging is $\Theta(w^{3/2})$.
+According to it, the hypercubes and completely connected networks are more expensive.
+
+\subsection{Cost}
+Number of communication links or number of wires required by the network.
+For example, linear array =p-1 links to connect p nodes. For, d-dimensional wraparound mesh =dp links.
+For a hypercube, $\frac{plog}{2}$ links. 
+
+\section{Summary}
+All of this has been summarise in the following table \ref{tab:static_network}. 
+\begin{table}[H]
+    \centering
+    \begin{tabular}{|c|c|c|c|c|}
+        \hline
+        Network & Diameter & Bisection Width & Arc connectivity & Cost  \\
+        \hline
+        Completely connected & 1 & $p^2/4$ & p-1 & $\frac{p(p-1)}{2}$ \\
+        Star & 2 & 1 & 1 & p-1 \\
+        Ring & $\lfloor p/2 \rfloor$ & 2 & 2 & p-1 \\
+        Complete Binary Tree & $2\log(\frac{p+1}{2})$ & 1 & 1 & $p-1$ \\
+        Linear Array & p-1 & 1 & 1 & p-1 \\
+        2D mesh (no wraparound) & $2(\sqrt{p}-1)$ & $\sqrt{p}$ & 2 & $2\sqrt{p}(\sqrt{p}-1)$ \\
+        2D mesh (wraparound) & $2\lfloor\sqrt{p}/2\rfloor$ & $2\sqrt{p}$ & 4 & 2p \\
+        Hypercube & $\log p$ & $\frac{p}{2}$ & $\log p$ & $\frac{p \log p}{2}$ \\
+        Wraprwound k-array d cube & $d \lfloor k/2\rfloor$ & $2k^{d-1}$ & $2d$ & $dp$ \\ 
+        \hline
+    \end{tabular}
+    \caption{Summary of Static Networks}
+    \label{tab:static_network}
+\end{table}
+For more details on Interconnection networks for Parallel computers refer section 2.4 in ~\cite{kumar1994introduction}. 

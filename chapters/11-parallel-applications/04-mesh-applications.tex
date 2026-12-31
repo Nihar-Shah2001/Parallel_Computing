@@ -1,0 +1,173 @@
+\section{Mesh Applications}
+
+Adaptive Mesh Applications are highly adaptive and irregular in nature. The amount of work per task can vary drastically throughout execution. This is similar to earlier applications, but with additional notions of \emph{interesting regions}. Computations in these interesting regions of the domain are much larger than in other regions. However, it is difficult to predict in advance which regions will become interesting. 
+
+Adaptive Mesh Refinement (AMR) applications are a prime example of such workloads. AMR is often used in multi-scale simulations, where the mesh or grid size is not fixed as in Laplace or Jacobi methods. Instead, regions of interest are refined to form finer-level grids or meshes. For example, in studying crack growth through a macroscopic structure under stress, mesh refinement is used near the crack region to achieve higher accuracy.
+\begin{figure}[ht]
+    \centering
+    \includegraphics[width=0.45\linewidth]{images/11-parallel-applications/llAMR.png}
+    \caption{Structure of Parallel AMR}
+    \label{fig:llAMR}
+\end{figure}
+\textbf{Crack Propagation:} Such a system is governed by the laws of plasticity and elasticity, and can be solved using the finite element method. Crack growth forces the geometry of the domain to change dynamically, which in turn necessitates localized re-meshing. 
+
+\textbf{Adaptivity:} Adaptivity arises when the advancing crack crosses from one subdomain into another. Since it is unknown in advance when or where crack growth will occur and which subdomains will be affected, the computational complexity of a subdomain can increase dramatically due to higher levels of mesh refinement. Thus, predicting future workloads becomes difficult.
+
+\textbf{Repartitioning:} In adaptive mesh computations, regions of the mesh are selectively refined or derefined in order to accurately model dynamic behavior. Consequently, repartitioning and redistributing the adapted mesh across processors becomes necessary. The challenge is to minimize the cost of repartitioning while still achieving good load balance. This problem is similar to Molecular Dynamics (MD) or Game of Life (GoL), but the primary difference in AMR is that loads can change drastically and unpredictably. Therefore, repartitioning must often wait until refinement occurs before adjusting partitions. 
+
+Two broad approaches for repartitioning are:
+\begin{itemize}
+    \item \textbf{Scratch-remap:} These schemes create an entirely new partitioning of the mesh.
+    \item \textbf{Diffusive schemes:} These attempt to incrementally adjust the existing partition in order to achieve better load balance, often minimizing migration costs.
+\end{itemize}
+
+The structure of parallel AMR is illustrated in Figure~\ref{fig:llAMR}. 
+
+\textbf{Graph Representation of Mesh:} For irregular mesh applications, the computations associated with a mesh can be represented as a graph. Vertices represent grid cells, and vertex weights represent the computational cost associated with each grid cell. Edges represent communication between grid cells, and edge weights represent the intensity of these interactions. The objective of partitioning is to divide the mesh across $P$ processors such that each partition has approximately equal total vertex weight, while minimizing the total edge weight cut by the partition.
+
+\subsubsection{Scratch-map Method}
+Partitioning from scratch will result in high vertex migration, since the initial location of the vertices is not taken into account. Therefore, a good partitioning method should ideally construct a new partition incrementally, modifying the existing partition rather than discarding it entirely.
+
+\textbf{Notations:} 
+\begin{itemize}
+    \item Let $B(q)$ be the set of vertices in partition $q$. 
+    \item The weight of partition $q$ is defined as 
+    \[
+    W(q) = \sum_{v_i \in B(q)} w_i.
+    \]
+    \item The average partition weight is 
+    \[
+    \overline{W} = \frac{\sum_{i=1}^p W(i)}{p}.
+    \]
+\end{itemize}
+
+A graph is \textbf{imbalanced} if there exists some partition $q$ such that 
+\[
+W(q) > \overline{W}(1+\epsilon).
+\]
+\begin{itemize}
+    \item A partition is \textbf{over-balanced} if its weight exceeds $\overline{W}(1+\epsilon)$.
+    \item A partition is \textbf{under-balanced} if its weight is less than $\overline{W}(1+\epsilon)$.
+    \item A graph is \textbf{balanced} when no partition is over-balanced.
+\end{itemize}
+
+Other important definitions:
+\begin{itemize}
+    \item \textbf{Repartitioning:} Using the existing partition as input to form a new partition. 
+    \item \textbf{Clean vertex:} A vertex whose current partition matches its initial partition.
+    \item \textbf{Dirty vertex:} A vertex that has been moved to a different partition.
+    \item \textbf{Border vertex:} A vertex adjacent to another vertex in a different partition. The partitions of such vertices are called \emph{neighbor partitions}.
+    \item \textbf{TotalV:} The sum of the weights of the vertices that change partitions (i.e., all dirty vertices).
+\end{itemize}
+
+The objectives of repartitioning are:
+\begin{itemize}
+    \item Maintain balance between partitions.
+    \item Minimize edge cuts.
+    \item Minimize TotalV.
+\end{itemize}
+
+Different repartitioning schemes include:
+\begin{itemize}
+    \item \textbf{Repartitioning from scratch:} Entirely new partition is generated.
+    \item \textbf{Cut-and-paste repartitioning:} Excess vertices in an overbalanced partition are directly moved into one or more underbalanced partitions. This minimizes TotalV but may worsen edge cuts.
+    \item \textbf{Diffusion-based repartitioning:} Vertices gradually move from overbalanced partitions to neighboring underbalanced partitions. This approach attempts to minimize both edge cuts and TotalV.
+\end{itemize}
+
+\textbf{Example:} Consider the example shown in Figure~\ref{fig:examppart}, assuming both edge weights and vertex weights are equal to $1$. Analysis shows that:
+\begin{figure}[ht]
+    \centering
+    \begin{subfigure}[b]{0.65\linewidth}
+        \centering
+        \includegraphics[width=\linewidth]{images/11-parallel-applications/schemediff.png}
+    \end{subfigure}
+    \hfill
+    \begin{subfigure}[b]{0.65\linewidth}
+        \centering
+        \includegraphics[width=\linewidth]{images/11-parallel-applications/exampparti.png}
+    \end{subfigure}
+    \caption{Examples of Partitioning}
+    \label{fig:examppart}
+\end{figure}
+\begin{itemize}
+    \item Cut-and-paste repartitioning minimizes TotalV but ignores edge cuts. 
+    \item Partitioning from scratch minimizes edge cuts but results in high TotalV. 
+    \item Diffusion-based methods strike a balance by keeping both TotalV and edge cuts relatively low.
+\end{itemize}
+
+
+\subsection{Space Filling Curves}
+
+For partitioning and load balancing, the underlying idea of space-filling curves (SFCs) is to map a multidimensional space into a one-dimensional ordering where partitioning becomes trivial. There exist many such mappings, but for partitioning algorithms, the mapping should preserve the proximity information present in the multidimensional space in order to minimize communication costs. 
+
+Space-filling curves are attractive because they are computationally efficient, can be implemented in parallel, and produce good load balancing with spatial locality. An SFC is formed over grid or mesh cells by using the centroid of each cell to represent it. The SFC produces a linear ordering of the cells such that cells close together in the ordering are also close in the original multidimensional space. 
+
+The curve is then broken into segments according to the weights of the cells, where the weight is typically computed using the size and number of particles in the cell. These segments are then assigned to processors, so that spatially close cells are assigned to the same processor. This reduces the amount of communication, thereby increasing locality. During repartitioning for load balancing, communications are required only between neighboring processors.
+
+\textbf{SFC Representation:} 
+One way to define an SFC is recursively: the curve for a $2^k \times 2^k$ grid is composed of four $2^{k-1} \times 2^{k-1}$ curves. Another way is via \emph{bit interleaving}: the position of a grid point along the curve can be specified by interleaving the bits of its coordinates. The specific interleaving function depends on the curve. 
+
+\textbf{Z-Curve (Morton Ordering):} 
+The Z-curve is constructed recursively: the curve for a $2^k \times 2^k$ grid is obtained by combining four $2^{k-1} \times 2^{k-1}$ curves, one in each quadrant of the larger grid. The order in which the curves are connected is the same as for a $2 \times 2$ grid. This is illustrated in Figure~\ref{fig:zcurve}. 
+\begin{figure}[ht]
+    \centering
+    \includegraphics[width=0.65\linewidth]{images/11-parallel-applications/zcurve.png}
+    \caption{Z-Curve}
+    \label{fig:zcurve}
+\end{figure}
+\textbf{Morton Ordering:} 
+Morton ordering provides an ordering or numbering of the subdomains: the bits of the row and column indices are interleaved to form the Morton number, which labels each subdomain or cluster. As shown in Figure~\ref{fig:mortonord}, Morton ordered subdomains are usually located close to each other. When these subdomains are partitioned across processors, nearby interacting particles or nodes are mapped to the same processor, thereby reducing communication costs.
+\begin{figure}[ht]
+    \centering
+    \includegraphics[width=0.5\linewidth]{images/11-parallel-applications/mortonord.png}
+    \caption{Morton Ordering, Total load = 115, load per processor = 115/4 = 29; Processor 0: load = 25, Processor 1: load = 33; Processor 2: load = 33; Processor 3: load = 24}
+    \label{fig:mortonord}
+\end{figure}
+\textbf{Load Balancing using Morton Ordering:} 
+The ordered subdomains are stored in a sorted list. After each iteration:
+\begin{enumerate}
+    \item Each processor computes the load in its clusters and inserts this value into the sorted list.
+    \item The global load is obtained by summing over all processors.
+    \item The global load is divided by the number of processors to determine the desired load per processor.
+    \item The list is traversed and divided into partitions such that the load in each partition is approximately equal.
+\end{enumerate}
+
+Each processor compares its current load to the desired load for the next iteration. 
+\begin{itemize}
+    \item If \emph{current load $<$ desired load}, the processor imports clusters from the next processor in Morton order.
+    \item If \emph{current load > desired load}, the processor exports excess clusters from the end of its list to the next processor in Morton order. 
+\end{itemize}
+This load adjustment is performed at the end of each iteration.
+
+\subsubsection{Graycode Curve}
+The Graycode curve uses the same interleaving function as the Z-curve, but visits points in Graycode order. Graycode sequences are designed so that two successive values differ in only one bit. 
+
+\textbf{Example:} 
+\begin{itemize}
+    \item The one-bit Graycode is $(0,1)$.
+    \item The two-bit Graycode is constructed by reflecting the one-bit list: $(0,1,\, 1,0)$, prefixing the original list with $0$, and the reflected list with $1$, resulting in $(00,01,11,10)$.
+    \item The three-bit Graycode is: $000, 001, 011, 010, 110, 111, 101, 100$.
+\end{itemize}
+
+The traversal order defined by Graycode is shown in Figure~\ref{fig:graycode}. 
+\begin{figure}[ht]
+    \centering
+    \includegraphics[width=0.45\linewidth]{images/11-parallel-applications/graycode.png}
+    \caption{Graycode Curve}
+    \label{fig:graycode}
+\end{figure}
+\subsubsection{Hilbert Curve}
+The Hilbert curve is a smoother alternative to Z-curves and Graycode curves, as it avoids sudden jumps in traversal. It is defined recursively: a Hilbert curve at resolution $k$ is composed of four Hilbert curves of resolution $k-1$, placed in the four quadrants of the grid. The lower-left quadrant curve is rotated clockwise by $90^\circ$, and the lower-right quadrant curve is rotated counter-clockwise by $90^\circ$. This recursive structure is illustrated in Figure~\ref{fig:hilbertcurve}. 
+\begin{figure}[ht]
+    \centering
+    \includegraphics[width=0.45\linewidth]{images/11-parallel-applications/hilbertcurve.png}
+    \caption{Hilbert Curve}
+    \label{fig:hilbertcurve}
+\end{figure}
+The Hilbert curve preserves locality better than Z-curves and Graycode curves, making it a popular choice in applications where communication minimization is critical.
+
+\medskip
+
+All these curve-based partitioning techniques can also be applied to adaptive meshes by forming hierarchical SFCs, which adapt as the mesh is refined or coarsened.
+
+For further reading refer~\cite{schloegel1997multilevel,schloegel1998dynamic}, section 2.5 from~\cite{campbell2003dynamic}, section 4 from~\cite{mokbel2001irregularity}.

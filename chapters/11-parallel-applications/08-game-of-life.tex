@@ -1,0 +1,97 @@
+\section{Game of Life}
+The idea behind this problem is to track the evolution of life forms over discrete time steps. We consider a two-dimensional ocean environment in which two types of creatures, namely \emph{sharks} and \emph{fish}, survive and interact. The simulation models how their populations evolve over time. While solving this problem, there are two important features that must be kept in mind, which are also characteristic of many advanced parallel applications:
+\begin{itemize}
+    \item The potential for conflicts arising due to updates performed simultaneously by different processors.
+    \item The need for dynamic load distribution as the workload may vary significantly during the course of execution.
+\end{itemize}
+
+The ocean is represented as a grid, where each cell of the grid can either be empty, contain a fish, or contain a shark. Initially, this grid is populated randomly with both fishes and sharks. The population then evolves over discrete time steps according to a set of rules governing the behavior of fish and sharks.
+
+\paragraph{Fish Rules:}
+\begin{itemize}
+    \item At each time step, a fish attempts to move to one of its neighboring cells provided the cell is empty. If no neighboring cell is empty, the fish remains in its current position.
+    \item If the fish has reached its breeding age, then when it moves, it reproduces by leaving behind a new fish of age $0$ in the cell it previously occupied. Importantly, breeding only occurs when the fish moves, and not otherwise.
+    \item Fish never starve, meaning they do not die due to lack of food.
+\end{itemize}
+
+\paragraph{Shark Rules:}
+\begin{itemize}
+    \item At each time step, if any of the neighboring cells contains a fish, the shark moves into that cell and eats the fish. If no fish are present in the neighborhood, the shark instead moves to an empty neighboring cell if one exists. If neither of these conditions is satisfied, the shark remains in its current position.
+    \item If the shark has reached its breeding age, then when it moves, it reproduces by leaving behind a new shark of age $0$ in the cell it previously occupied. Similar to the fish, sharks can only breed if they actually move.
+    \item Sharks survive only by eating fish. If a shark does not eat for a number of time steps equal to its starvation age, it dies.
+\end{itemize}
+
+\subsection*{Inputs and Data Structures}
+The inputs to this model consist of:
+\begin{itemize}
+    \item The size of the grid, which determines the dimensions of the simulated ocean.
+    \item The initial distribution of sharks and fishes in the grid.
+    \item The breeding ages for both sharks and fishes, which specify after how many time steps they can reproduce.
+    \item The starvation age for sharks, which specifies the maximum number of time steps they can survive without eating a fish.
+\end{itemize}
+
+The primary data structure used to represent the ocean is a two-dimensional array of cells:
+\begin{lstlisting}[style=cppstyle]
+struct ocean {
+    int type; /* shark or fish or empty */
+    struct swimmer* occupier;
+} ocean[MAXX][MAXX];
+\end{lstlisting}
+
+Each cell contains information about its type (empty, fish, or shark) and a pointer to the occupant. The occupants themselves are represented using a linked list of swimmers:
+\begin{lstlisting}[style=cppstyle]
+struct swimmer {
+    int type;
+    int x, y;
+    int age;
+    int last_age;
+    int iteration;
+    swimmer* prev;
+    swimmer* next;
+} *List;
+\end{lstlisting}
+
+The linked list allows for efficient traversal and updates of all active swimmers in the system.
+
+\subsection*{Sequential Code Logic}
+The sequential implementation begins by initializing the ocean array and the swimmers list with the initial configuration of fish and sharks. The simulation then proceeds in discrete time steps. During each step, the program iterates over the swimmers in the order in which they are stored in the list and updates their states according to the rules described earlier. This involves movement, breeding, eating, and starvation checks, depending on whether the swimmer is a fish or a shark.
+
+\paragraph{Parallel Code:}
+The parallel version of the code uses a two-dimensional data distribution similar to the methods employed in Laplace equation solvers and molecular dynamics simulations. In this approach, the ocean grid is partitioned into blocks, with each processor responsible for a portion of the grid. For communication, each processor requires data from its four immediate neighboring processors (top, bottom, left, right). 
+
+There are two key challenges in the parallel version:
+\begin{itemize}
+    \item \textbf{Potential for conflicts}, which occur when updates involve fish or sharks moving across processor boundaries.
+    \item \textbf{Load balancing}, since the workload changes dynamically as the fish and shark populations evolve over time.
+\end{itemize}
+
+\subsubsection*{Potential for Conflicts}
+In contrast to previous problems, here border cells may change during updates as a result of fish or shark movement. When a swimmer crosses a processor boundary, the border cells need to be communicated back to the original processor. However, the original processor may already have updated the border cell, which introduces the possibility of conflicting updates. This situation is illustrated in Figure~\ref{fig:GOLpoc}.
+
+\begin{figure}
+    \centering
+    \includegraphics[width=0.5\linewidth]{images/11-parallel-applications/GOL.png}
+    \caption{Potential for Conflicts}
+    \label{fig:GOLpoc}
+\end{figure}
+Two strategies are commonly considered to handle such conflicts:
+\begin{itemize}
+    \item \textbf{Rollback:} In this method, updates are rolled back for those fish or sharks that cross processor boundaries and lead to conflicts. This may involve multiple rollbacks until an empty space is eventually found.
+    \item \textbf{Synchronization:} Here, processors coordinate during updates to avoid conflicts altogether. For instance, processor $x$ sends its border data to processor $y$, allows $y$ to update first, then receives the updated information from $y$, and only afterwards performs its own updates. Synchronization can also be improved by sub-partitioning the grid within each processor into smaller sub-grids. This allows some degree of parallelism to be preserved while managing neighbor updates in a controlled manner.
+\end{itemize}
+
+\begin{figure}[ht]
+    \centering
+    \includegraphics[width=0.5\linewidth]{images/11-parallel-applications/updgol.png}
+\end{figure}
+\subsubsection*{Load Imbalance}
+As the simulation progresses, the workload distribution across processors changes. A simple two-dimensional block distribution is not optimal in such cases. Using static methods such as cyclic or block-cyclic distributions can lead to an increase in boundary data, which results in higher communication overhead.
+
+An alternative is dynamic load balancing, which adapts the workload distribution at each time step. The basic idea is to redistribute work according to the current state of the system. One possible approach is to use Orthogonal Recursive Bisection (ORB) (refer figure~\ref{fig:ORBfig}. However, ORB introduces its own difficulties, such as increased complexity in identifying neighbors and managing the additional communication required for maintaining consistency across partitions.
+
+\begin{figure}[ht]
+    \centering
+    \includegraphics[width=0.5\linewidth]{images/11-parallel-applications/ORBfig.png}
+    \caption{Orthogonal Recursive Bisection (ORB)}
+    \label{fig:ORBfig}
+\end{figure}

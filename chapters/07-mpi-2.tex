@@ -1,0 +1,1268 @@
+\chapter{MPI-2}
+
+Most of the functions we have explored so far---starting from point-to-point communications, collective operations, inter-communicators, process topologies, etc.---are part of the MPI-1 standard, proposed in 1993. As parallel computing evolved and new requirements emerged, MPI-2 was introduced in 1997, followed later by MPI-3. One of the key advancements in MPI-3 is the introduction of non-blocking collective communication operations, as well as several other enhancements.
+
+This chapter focuses on the features introduced in the MPI-2 standard. The major additions are as follows:
+
+\begin{itemize}
+    \item \textbf{Dynamic Process Creation and Management:} \\
+    In many real-world parallel applications, the computational workload is not static throughout the program's execution. Certain regions of the code may exhibit higher computational demand, while others may require fewer resources. MPI-2 supports the ability to dynamically create and manage processes at runtime, allowing applications to spawn additional processes when required or release them when they are no longer needed. This dynamic approach enables more efficient utilization of computational resources.
+
+    \item \textbf{One-Sided Communication (Remote Memory Access):} \\
+    In MPI-1, communication is fundamentally two-sided: one process initiates a \texttt{send}, and another initiates a matching \texttt{receive}. MPI-2 introduces \emph{one-sided communication}, also known as \emph{Remote Memory Access (RMA)}, where a process can directly read from or write to the memory of another process without the explicit involvement of the remote process in that operation. This is achieved using windows of memory that are exposed for remote access. Examples include \texttt{MPI\_Put}, \texttt{MPI\_Get}, and \texttt{MPI\_Accumulate}. One-sided communication is particularly useful in irregular communication patterns, where synchronization between sender and receiver can be minimized.
+
+    \item \textbf{Extended Collective Operations:} \\
+    MPI-1 supports only intra-communicator collective operations (i.e., collectives within a single communicator) and restricts inter-communicator communication to point-to-point operations. MPI-2 extends this by introducing \emph{inter-communicator collective operations}, allowing collective operations (e.g., \texttt{MPI\_Scatter}, \texttt{MPI\_Gather}, \texttt{MPI\_Bcast}) to be performed across groups of processes connected via inter-communicators. For example, a scatter operation can be initiated in one group but target processes in another group, enabling modular and hierarchical parallel designs.
+
+    \item \textbf{Parallel I/O:} \\
+    One of the most significant and practical additions in MPI-2 is the support for parallel input/output (I/O). In large-scale scientific computations, data is often distributed across multiple processes, and efficient reading/writing of such data is crucial. For instance, consider Cannon's matrix multiplication algorithm, where matrices $A$ and $B$ are distributed among processes. Suppose matrix $A$ is stored in a file in row-major order. Reading this file into the distributed memory layout requires gathering disjoint pieces of data for each process, which can be complex to implement manually. MPI-2 provides a set of parallel I/O functions that enable processes to read and write data collectively and efficiently, mapping contiguous data in files to non-contiguous regions in process memory (and vice versa). This simplifies both input and output operations in parallel programs.
+
+    \item \textbf{User-Defined and Miscellaneous Enhancements:} \\
+    MPI-2 includes extensions for user-defined datatypes and operations (building upon MPI-1 capabilities), improved error handling, and additional utilities to enhance usability. These allow for more flexible communication patterns and better integration with user applications.
+\end{itemize}
+
+\paragraph{Subsequent Developments:}  
+After MPI-2, the MPI-3 standard was released, which introduced several additional features, most notably:
+\begin{itemize}
+    \item Non-blocking collective communications (e.g., \texttt{MPI\_Iscatter}, \texttt{MPI\_Ireduce}, etc.), enabling overlap of computation and communication in collective operations.
+    \item Improved Remote Memory Access (RMA) model with unified semantics.
+    \item Enhanced tools interface and support for hybrid programming models.
+\end{itemize}
+
+Overall, MPI-2 represented a significant evolution over MPI-1 by enabling dynamic, asynchronous, and scalable communication paradigms, paving the way for modern high-performance computing applications. For further details on this topic refer~\cite{thakur1998case}.
+
+
+\section{Parallel I/O}
+\subsection{Motivation}
+Parallel I/O in MPI-2 provides a high-level interface for reading and writing files in a parallel computing environment, eliminating the need for messy manual file pointer manipulations. Instead of having each process handle its own file operations individually (which can lead to inefficiencies and race conditions), MPI-2 enables processes to coordinate their file operations efficiently.
+
+Key motivations for MPI-2 Parallel I/O include:
+\begin{itemize}
+    \item \textbf{File partitioning among processes:} Data stored contiguously in a global file can be logically partitioned across processes, allowing each process to access only the relevant portions.
+    \item \textbf{Mapping between memory and file:} MPI-2 allows mapping between how data is laid out in process memory and how it is stored in the file, even when these layouts differ.
+    \item \textbf{Asynchronous/non-blocking I/O:} MPI-2 supports non-blocking file operations, enabling overlap between computation and I/O. For example, while data is being read/written, processes can proceed with computations that do not depend on the I/O operation.
+    \item \textbf{Strided/non-contiguous access:} Processes can efficiently read or write non-contiguous regions of a file into contiguous memory, or vice versa.
+    \item \textbf{Collective I/O:} MPI-2 provides collective file operations, where multiple processes make a single collective call. Collective I/O typically results in better performance compared to multiple independent calls by individual processes.
+\end{itemize}
+
+This functionality is particularly valuable in large-scale scientific applications, where datasets can be extremely large and distributed, and efficient parallel I/O can significantly reduce data movement overhead.
+
+To use MPI-2 I/O effectively, it is important to understand several key concepts:
+
+\begin{itemize}
+    \item \textbf{Displacement:} The byte offset in the file from its beginning, indicating where a process's view of the file starts.
+    \item \textbf{etype (elementary data type):} The fundamental unit of data access. It can be a basic MPI datatype (e.g., \texttt{MPI\_INT}, \texttt{MPI\_DOUBLE}) or a derived type (e.g., an array of integers or doubles). The etype defines the unit of reading or writing.
+    \item \textbf{filetype:} A template that defines which regions of the file are relevant for a process and which are not. The uninterested regions are known as \emph{holes}. The filetype can represent both contiguous and non-contiguous access patterns.
+    \item \textbf{view:} A repeated pattern of the filetype throughout the file. The view defines the full layout of the file as seen by a process, including both the regions of interest and the holes.
+    \item \textbf{offset:} The position within the view (measured in etypes) from which a process starts its read or write operation.
+\end{itemize}
+
+Example: Process-Specific Views
+Consider the following illustrative example. A process defines its fundamental data type (etype)---which could be a single integer, a double, or an array---and uses this to construct a filetype template. As shown in Figure~\ref{fig:parallel_io_view}, the shaded regions represent the portions of the file that the process is interested in (to read or write), while the unshaded regions correspond to holes (ignored data).
+
+Once defined, this template (filetype) can be repeated throughout the file to form a view. The displacement specifies the starting position in the file for this view, and the offset specifies the current position within the view (in units of etype).
+
+\begin{figure}[h]
+    \centering
+    \includegraphics[width=0.5\linewidth]{images/07-mpi-2/parallel_io.png}
+    \caption{Illustration of a filetype template and view. Shaded regions represent data of interest to the process.}
+    \label{fig:parallel_io_view}
+\end{figure}
+
+
+By defining views for each process, MPI-2 allows each process to perform a single I/O operation (e.g., \texttt{MPI\_File\_read\_all}) to read its non-contiguous data from the file into contiguous memory. Similarly, during writing, each process can store its local contiguous data into the appropriate non-contiguous locations in the file.
+
+This abstraction greatly simplifies the management of complex data layouts in large-scale parallel applications.
+
+\subsection{File Operations in MPI-2 Parallel I/O}
+
+Just like the standard \texttt{open()} function call in sequential programming, MPI provides functions to open and close files in a parallel environment. These functions operate on a communicator level, allowing multiple processes to coordinate access to the same file.
+
+\begin{itemize}
+    \item \texttt{MPI\_File\_open(comm, filename, amode, info, fh)}: Opens a file for parallel access.
+    \begin{itemize}
+        \item \texttt{comm}: The communicator that defines the group of processes accessing the file.
+        \item \texttt{filename}: The name of the file to open.
+        \item \texttt{amode}: The access mode (e.g., read-only, write-only, read/write, create, append).
+        \item \texttt{info}: Provides optimization hints, e.g., whether the file system is homogeneous or heterogeneous. This is important when reading across multiple architectures where file representations may differ.
+        \item \texttt{fh}: The file handle returned by the function.
+    \end{itemize}
+    \item \texttt{MPI\_File\_close(fh)}: Closes a previously opened file using its file handle.
+\end{itemize}
+
+MPI-2 allows defining a process-specific \emph{view} of the file, determining which parts of the file a process will access.
+
+\begin{itemize}
+    \item \texttt{MPI\_File\_set\_view(fh, disp, etype, filetype, datarep, info)}: Sets the view for the file.
+    \begin{itemize}
+        \item \texttt{fh}: File handle.
+        \item \texttt{disp}: Displacement (starting byte offset from the beginning of the file).
+        \item \texttt{etype}: Fundamental unit of data access (e.g., \texttt{MPI\_DOUBLE}, \texttt{MPI\_INT}).
+        \item \texttt{filetype}: Defines the pattern of data (including holes) that the process will access.
+        \item \texttt{datarep}: Data representation (e.g., \texttt{native}, \texttt{external32}).
+        \item \texttt{info}: Optimization hints for file system access.
+    \end{itemize}
+
+    \item \texttt{MPI\_File\_get\_view(fh, disp, etype, filetype, datarep)}: Retrieves the current view of a file.
+\end{itemize}
+
+For example, if a file consists of double-precision elements and we set \texttt{etype = filetype = MPI\_REAL}, then each process would access all elements of the file sequentially.
+
+\subsubsection{Read/Write Operations: Key Aspects}
+Unlike sequential read/write operations, MPI-2 parallel I/O provides greater flexibility through three important aspects: \emph{positioning}, \emph{synchronism}, and \emph{coordination}.
+
+\begin{itemize}
+    \item \textbf{Positioning:} In sequential I/O, there is typically a single file pointer that moves as the file is read or written. MPI allows:
+    \begin{itemize}
+        \item \textit{Explicit file offsets}: The process specifies the exact offset for each read/write operation.
+        \item \textit{Individual file pointers}: Each process maintains its own file pointer.
+        \item \textit{Shared file pointers}: A common pointer is shared among processes; each operation advances it for the next process.
+    \end{itemize}
+
+    \item \textbf{Synchronism:} Determines whether I/O calls are:
+    \begin{itemize}
+        \item \textit{Blocking:} The operation completes before returning control to the process.
+        \item \textit{Non-blocking (split collective):} Allows computation to overlap with I/O, improving efficiency for large datasets.
+    \end{itemize}
+
+    \item \textbf{Coordination:} Specifies whether I/O calls are:
+    \begin{itemize}
+        \item \textit{Collective:} All processes in the communicator participate in a single coordinated operation.
+        \item \textit{Independent:} Each process performs its own I/O operations separately.
+    \end{itemize}
+\end{itemize}
+Refer to table~\ref{tab:mpi_io_read} for details.
+
+\begin{sidewaystable}[ht]
+    \centering
+    \renewcommand{\arraystretch}{2.0}
+    \begin{tabularx}{\textwidth}{|c|c|X|X|}
+        \hline
+        \textbf{Positioning} & \textbf{Synchronism} & \textbf{Coordination Non-Collective} & \textbf{Coordination Collective} \\
+        \hline
+        \multirow{2}{*}{Explicit offsets} 
+            & Blocking 
+            & \texttt{MPI\_File\_read\_at} 
+            & \texttt{MPI\_File\_read\_at\_all} \\
+        \cline{2-4}
+            & Non-blocking 
+            & \texttt{MPI\_File\_iread\_at} 
+            & \texttt{MPI\_File\_read\_at\_all\_begin}, \texttt{MPI\_File\_read\_at\_all\_end} \\
+        \hline
+        \multirow{2}{*}{Individual file pointers} 
+            & Blocking 
+            & \texttt{MPI\_File\_read} 
+            & \texttt{MPI\_File\_read\_all} \\
+        \cline{2-4}
+            & Non-blocking 
+            & \texttt{MPI\_File\_iread} 
+            & \texttt{MPI\_File\_read\_all\_begin}, \texttt{MPI\_File\_read\_all\_end} \\
+        \hline
+        \multirow{2}{*}{Shared file pointers} 
+            & Blocking 
+            & \texttt{MPI\_File\_read\_shared} 
+            & \texttt{MPI\_File\_read\_ordered} \\
+        \cline{2-4}
+            & Non-blocking 
+            & \texttt{MPI\_File\_iread\_shared} 
+            & \texttt{MPI\_File\_read\_ordered\_begin}, \texttt{MPI\_File\_read\_ordered\_end} \\
+        \hline
+    \end{tabularx}
+    \caption{Classification of MPI parallel I/O read functions based on positioning, synchronism, and coordination.}
+    \label{tab:mpi_io_read}
+\end{sidewaystable}
+
+\subsection{Individual vs Shared File Pointers}
+In MPI-2 Parallel I/O, processes can access files using either \emph{individual file pointers} or a \emph{shared file pointer}.
+
+\subsubsection*{Individual File Pointers}
+Each process maintains its own independent file pointer. When a process performs a read or write operation, only its own pointer is advanced. This mode is flexible and is commonly used when:
+\begin{itemize}
+    \item Each process has a different file view.
+    \item Processes need independent control over where they read or write data.
+    \item Access patterns are irregular or asynchronous.
+\end{itemize}
+
+\subsubsection*{Shared File Pointer}
+In contrast, a shared file pointer is a single pointer that is visible to all processes in a communicator. All processes access the same pointer when performing I/O. After each read or write operation by any process, this shared pointer advances to the next position in the file. 
+
+Key points:
+\begin{itemize}
+    \item Shared file pointers are useful when \textbf{all processes have the same file view}.
+    \item When one process performs a read/write operation, the shared pointer moves to the next region of interest for \emph{all} processes.
+    \item Shared pointers are often used in sequentially coordinated I/O operations where processes take turns reading or writing portions of a file.
+\end{itemize}
+
+\subsubsection*{Limitations of Shared File Pointers}
+If processes have \emph{different} file views, shared file pointers can lead to incorrect behavior. For example:
+\begin{itemize}
+    \item Suppose a process issues a read call using the shared file pointer, but the pointer happens to point to a region that is not part of its file view.
+    \item The process would either read irrelevant data or trigger an error.
+\end{itemize}
+
+In such cases, \textbf{individual file pointers must be used}, as they allow each process to read/write from its own relevant region of the file independently.
+
+\subsubsection*{Ordering in Shared File Pointer Operations}
+
+When using a shared file pointer in MPI-2 Parallel I/O, the ordering of data assignment to processes depends on whether the operations are \emph{collective} or \emph{individual}:
+
+\begin{itemize}
+    \item \textbf{Collective Calls:}  
+    If all processes make a collective I/O call using the shared file pointer, the ordering is \textbf{deterministic}.  
+    The data is distributed to processes based on their \emph{rank ordering} within the communicator. Thus, the file regions are accessed in a serialized manner according to the process ranks.
+
+    \item \textbf{Individual Calls:}  
+    If each process makes its own non-collective I/O call using the shared file pointer, the ordering is \textbf{non-deterministic}.  
+    In this case, the order in which data is assigned depends on the timing of access: whichever process accesses the shared pointer first gets the next available portion. This may lead to unpredictable ordering when multiple processes try to read or write concurrently.
+\end{itemize}
+
+\subsection{File Consistency and Atomicity}
+
+When multiple processes simultaneously access a common file in parallel I/O, it is essential to ensure consistency. Without proper synchronization, simultaneous read/write operations may lead to \emph{race conditions}, resulting in corrupted or garbage data. MPI-2 provides mechanisms to control such situations via \textbf{atomic operations} and \textbf{file synchronization}.
+
+The key functions are:
+\begin{itemize}
+    \item \texttt{MPI\_File\_set\_atomicity(fh, flag)}:  
+    Enables or disables atomic mode for a given file handle (\texttt{fh}).  
+    A non-zero \texttt{flag} enables atomic mode, ensuring that conflicting accesses are serialized.
+
+    \item \texttt{MPI\_File\_get\_atomicity(fh, flag)}:  
+    Queries the current atomic mode status of the file.
+
+    \item \texttt{MPI\_File\_sync(fh)}:  
+    Performs a \emph{flush} operation, synchronizing data between the file and memory to ensure that the most recent data is visible to all processes.
+\end{itemize}
+
+Atomic mode ensures \textbf{mutual exclusion}, i.e., only one process can perform a read or write at a time for the protected file region. However, it does \emph{not guarantee ordering} between processes—it only prevents overlapping access.
+
+\subsubsection*{Example: Atomic Read/Write with Explicit Offsets}
+
+\begin{lstlisting}[style=cppstyle]
+/* Process 0 */
+int i, a[10];
+for (i = 0; i < 10; i++) a[i] = 5;
+MPI_File_open(MPI_COMM_WORLD, "workfile",
+              MPI_MODE_RDWR | MPI_MODE_CREATE,
+              MPI_INFO_NULL, &fh0);
+MPI_File_set_view(fh0, 0, MPI_INT, MPI_INT, "native", MPI_INFO_NULL);
+MPI_File_set_atomicity(fh0, 1); // Enable atomic mode
+MPI_File_write_at(fh0, 0, a, 10, MPI_INT, &status);
+
+/* Process 1 */
+int b[10];
+MPI_File_open(MPI_COMM_WORLD, "workfile",
+              MPI_MODE_RDWR | MPI_MODE_CREATE,
+              MPI_INFO_NULL, &fh1);
+MPI_File_set_view(fh1, 0, MPI_INT, MPI_INT, "native", MPI_INFO_NULL);
+MPI_File_set_atomicity(fh1, 1); // Enable atomic mode
+MPI_File_read_at(fh1, 0, b, 10, MPI_INT, &status);
+\end{lstlisting}
+
+In this example:
+\begin{itemize}
+    \item Process 0 writes an array of ten integers (all set to 5) using a blocking, non-collective call with explicit offset (\texttt{MPI\_File\_write\_at}).
+    \item Process 1 reads from the same file using \texttt{MPI\_File\_read\_at}.
+    \item Both processes set \texttt{etype = filetype = MPI\_INT}, meaning they are interested in the entire file region.
+    \item Atomicity ensures mutual exclusion: only one operation (read or write) can occur at a time for the specified region.
+\end{itemize}
+
+\textbf{Key observation:} Atomic mode guarantees that Process 1 will either read the file entirely before Process 0 writes (all zeros) or after Process 0 writes (all fives).  
+However, it does \emph{not enforce a specific ordering of operations}—it only prevents simultaneous access that could lead to inconsistent or partially updated data.
+
+\subsubsection{Ensuring Ordered Access with Barrier and File Synchronization}
+
+Atomicity prevents simultaneous read/write access but does not enforce ordering between processes.  
+If we want \textbf{Process 1 to read only after Process 0 has finished writing}, we must explicitly enforce ordering using:
+\begin{itemize}
+    \item \texttt{MPI\_Barrier}: to synchronize all processes at a known point.
+    \item \texttt{MPI\_File\_sync}: to flush file buffers, ensuring the data is actually written to disk before other processes read it.
+\end{itemize}
+
+\begin{lstlisting}[style=cppstyle]
+/* Process 0 */
+int i, a[10];
+for (i = 0; i < 10; i++) a[i] = 5;
+MPI_File_open(MPI_COMM_WORLD, "workfile",
+              MPI_MODE_RDWR | MPI_MODE_CREATE,
+              MPI_INFO_NULL, &fh0);
+MPI_File_set_view(fh0, 0, MPI_INT, MPI_INT, "native", MPI_INFO_NULL);
+
+// Write the data
+MPI_File_write_at(fh0, 0, a, 10, MPI_INT, &status);
+
+// Flush buffers so the data is visible to other processes
+MPI_File_sync(fh0);
+
+// Synchronize all processes
+MPI_Barrier(MPI_COMM_WORLD);
+
+// Optional second sync to ensure barrier completion is also flushed
+MPI_File_sync(fh0);
+
+/* Process 1 */
+int b[10];
+MPI_File_open(MPI_COMM_WORLD, "workfile",
+              MPI_MODE_RDWR | MPI_MODE_CREATE,
+              MPI_INFO_NULL, &fh1);
+MPI_File_set_view(fh1, 0, MPI_INT, MPI_INT, "native", MPI_INFO_NULL);
+
+// Ensure this process sees the latest state of the file
+MPI_File_sync(fh1);
+MPI_Barrier(MPI_COMM_WORLD);
+MPI_File_sync(fh1);
+
+// Now read after write is guaranteed
+MPI_File_read_at(fh1, 0, b, 10, MPI_INT, &status);
+\end{lstlisting}
+
+Note that the \texttt{MPI\_File\_sync} is a collective call. Here is the rationale behind this sequence:
+\begin{itemize}
+    \item \textbf{First \texttt{MPI\_File\_sync} in Process 0}: ensures that any buffered writes are flushed from the local process memory to the file system.
+    \item \textbf{\texttt{MPI\_Barrier}}: all processes wait until the write has been completed before proceeding.
+    \item \textbf{Second \texttt{MPI\_File\_sync} (optional but recommended)}: ensures no residual buffering after the barrier.
+    \item \textbf{\texttt{MPI\_File\_sync} in Process 1}: ensures that the file system state seen by Process 1 reflects the latest committed data and not from the OS buffers.
+\end{itemize}
+
+Without the explicit barrier and synchronization, Process~1 might:
+\begin{itemize}
+    \item Read \textbf{stale data} if it accesses before the write is fully flushed.
+    \item Observe a partially written buffer due to OS-level caching.
+\end{itemize}
+
+\subsubsection{Split Collective I/O and Double Buffering}
+
+Split collective (non-blocking collective calls) I/O operations in MPI are non-blocking collective operations with explicit \textbf{begin} and \textbf{end} calls.  
+This allows overlapping of computation and I/O, where the computation phase can proceed while data is being transferred in the background.
+
+\begin{itemize}
+    \item \textbf{Split collectives}: have explicit pairs, e.g., \texttt{MPI\_File\_write\_all\_begin} and \texttt{MPI\_File\_write\_all\_end}.
+    \item \textbf{Non-blocking non-collective I/O}: use a single post operation (e.g., \texttt{MPI\_File\_iwrite}) followed by \texttt{MPI\_Wait}, but they are not considered split collectives.
+\end{itemize}
+
+Consider the following example, which demonstrates \textbf{double buffering} to overlap computation and file I/O:
+
+\begin{lstlisting}[style=cppstyle]
+/* Macro to toggle between two buffers */
+#define TOGGLE_PTR(x) (((x) == buffer1) ? (x = buffer2) : (x = buffer1))
+
+void double_buffer(MPI_File fh, MPI_Datatype buftype, int bufcount) {
+    MPI_Status status;
+    float *buffer1, *buffer2;
+    float *compute_buf_ptr;
+    float *write_buf_ptr;
+    int done = 0;
+
+    compute_buf_ptr = buffer1;
+    write_buf_ptr = buffer1;
+
+    /* Perform first computation and initiate write */
+    compute_buffer(compute_buf_ptr, bufcount, &done);
+    MPI_File_write_all_begin(fh, write_buf_ptr, bufcount, buftype);
+
+    while (!done) {
+        /* Switch to the other buffer for computation */
+        TOGGLE_PTR(compute_buf_ptr);
+        compute_buffer(compute_buf_ptr, bufcount, &done);
+
+        /* Finish previous write */
+        MPI_File_write_all_end(fh, write_buf_ptr, &status);
+
+        /* Switch to the other buffer for writing */
+        TOGGLE_PTR(write_buf_ptr);
+        MPI_File_write_all_begin(fh, write_buf_ptr, bufcount, buftype);
+    }
+
+    /* Finalize the last write operation */
+    MPI_File_write_all_end(fh, write_buf_ptr, &status);
+}
+\end{lstlisting}
+
+\textbf{Explanation}
+This pattern is useful in applications where data is generated iteratively and must be written out in chunks, such as:
+\begin{itemize}
+    \item iterative solvers storing checkpoints,
+    \item streaming sensor data,
+    \item or simulation outputs at regular intervals.
+\end{itemize}
+
+The logic is as follows:
+\begin{enumerate}
+    \item Initially, both the computation pointer (\texttt{compute\_buf\_ptr}) and write pointer (\texttt{write\_buf\_ptr}) point to the same buffer (\texttt{buffer1}).
+    \item Data is computed and placed into this buffer, and a non-blocking collective write is started using
+    \texttt{MPI\_File\_write\_all\_begin}.
+    \item While the I/O operation is in progress, computation switches to the second buffer using \texttt{TOGGLE\_PTR}.
+    \item Once the computation for the next chunk is done, the write from the first buffer is finalized using
+    \texttt{MPI\_File\_write\_all\_end}.
+    \item The write pointer is toggled, and the next write is initiated.
+    \item This process continues, alternating between the two buffers (double buffering), ensuring that I/O and computation overlap.
+    \item Finally, a closing \texttt{MPI\_File\_write\_all\_end} ensures the last write is completed.
+\end{enumerate}
+
+This mechanism prevents overwriting a buffer that is still being written to disk and allows continuous computation without waiting for I/O operations to complete.
+
+\subsection{Vector type}
+
+MPI supports \textbf{user-defined data types} to help programmers define \textit{views} for parallel I/O.  
+A view specifies which parts of a file are \textit{of interest} (to be read/written) and which are considered \textit{holes} (to be skipped).
+
+One of the key functions to create such a template is:
+
+\begin{lstlisting}[style=cppstyle]
+int MPI_Type_vector(int count, int blocklength, int stride,
+                    MPI_Datatype oldtype, MPI_Datatype *newtype)
+\end{lstlisting}
+Parameters:
+\begin{itemize}
+    \item \texttt{count}: Number of blocks (non-negative integer).
+    \item \texttt{blocklength}: Number of elements in each block (non-negative integer).
+    \item \texttt{stride}: Number of elements between the start of each block (integer).
+    \item \texttt{oldtype}: Existing MPI datatype (e.g., \texttt{MPI\_INT}, \texttt{MPI\_DOUBLE}).
+    \item \texttt{newtype}: Handle for the newly created datatype (used as the template).
+\end{itemize}
+
+This creates a \textbf{vector datatype} that describes non-contiguous regions of memory or file data.
+
+\subsubsection*{Example: Block-Cyclic File Reading}
+The following example demonstrates reading a file in a block-cyclic distribution among multiple processes:
+
+\begin{lstlisting}[style=cppstyle]
+int main(int argc, char** argv) {
+    int *buf, rank, nprocs, nints, bufsize;
+    MPI_File fh;
+    MPI_Datatype filetype;
+
+    MPI_Init(&argc, &argv);
+    MPI_Comm_rank(MPI_COMM_WORLD, &rank);
+    MPI_Comm_size(MPI_COMM_WORLD, &nprocs);
+
+    bufsize = FILESIZE / nprocs;             // size per process
+    buf = (int*) malloc(bufsize);
+    nints = bufsize / sizeof(int);
+
+    /* Open the file in read-only mode */
+    MPI_File_open(MPI_COMM_WORLD, "pfs/datafile",
+                  MPI_MODE_RDONLY, MPI_INFO_NULL, &fh);
+
+    /* Create a vector type for block-cyclic distribution */
+    MPI_Type_vector(nints / INTS_PER_BLK,          // number of blocks
+                    INTS_PER_BLK,                  // block size
+                    INTS_PER_BLK * nprocs,         // stride
+                    MPI_INT, &filetype);
+    MPI_Type_commit(&filetype);
+
+    /* Set the view for each process */
+    MPI_File_set_view(fh,
+                      INTS_PER_BLK * sizeof(int) * rank, // displacement
+                      MPI_INT,                          // etype
+                      filetype,                         // filetype
+                      "native", MPI_INFO_NULL);
+
+    /* Collective read */
+    MPI_File_read_all(fh, buf, nints, MPI_INT, MPI_STATUS_IGNORE);
+
+    MPI_File_close(&fh);
+    free(buf);
+    MPI_Finalize();
+}
+\end{lstlisting}
+
+\begin{itemize}
+    \item Each process calculates its portion of the file using \texttt{bufsize = FILESIZE / nprocs}.
+    \item A vector datatype is created using \texttt{MPI\_Type\_vector}, where:
+    \begin{itemize}
+        \item \texttt{INTS\_PER\_BLK} defines the size of each block.
+        \item The stride is \texttt{INTS\_PER\_BLK * nprocs}, meaning each process skips over the blocks owned by others.
+    \end{itemize}
+    \item After creating the datatype, it must be \textbf{committed} using \texttt{MPI\_Type\_commit}.
+    \item The view is set with:
+    \begin{itemize}
+        \item \texttt{displacement} indicating the starting offset for each process,
+        \item \texttt{etype = MPI\_INT} (the basic unit),
+        \item and the newly defined \texttt{filetype}.
+    \end{itemize}
+    \item Finally, all processes collectively read their respective parts using
+    \texttt{MPI\_File\_read\_all}.
+\end{itemize}
+
+This approach efficiently supports \textbf{block-cyclic distribution}, allowing non-contiguous regions in the file to be mapped to contiguous memory within each process.
+
+\subsection{Subarray Type}
+\label{subsec:subarray_type}
+
+We now look at another user-defined datatype.
+
+\begin{lstlisting}[style=cppstyle]
+int MPI_Type_create_subarray(int ndims, int *array_of_sizes,
+    int *array_of_subsizes, int *array_of_starts, int order,
+    MPI_Datatype oldtype, MPI_Datatype *newtype)
+\end{lstlisting}
+
+Unlike the vector datatype, which allows creating only a one-dimensional datatype, the subarray datatype allows creating multi-dimensional datatypes.
+
+The input parameters are:
+\begin{itemize}
+    \item \texttt{ndims}: number of array dimensions (positive integer)
+    \item \texttt{array\_of\_sizes}: number of elements of type \texttt{oldtype} in each dimension of the full array (array of positive integers)
+    \item \texttt{array\_of\_subsizes}: number of elements in each dimension of the subarray (array of positive integers)
+    \item \texttt{array\_of\_starts}: starting coordinates of the subarray in each dimension (array of non-negative integers)
+    \item \texttt{order}: array storage order flag (row-major or column-major)
+    \item \texttt{oldtype}: old datatype (handle)
+\end{itemize}
+
+The output parameter is:
+\begin{itemize}
+    \item \texttt{newtype}: new datatype (handle)
+\end{itemize}
+
+Given a multidimensional array, this datatype lets you define a subregion of interest for a process. The remaining regions will be marked as holes. The \texttt{order} parameter refers to the data traversal order, i.e., row-major order or column-major order.
+\begin{figure}[H]
+    \centering
+    \begin{subfigure}[b]{0.3\linewidth}
+        \centering
+        \includegraphics[width=\linewidth]{images/07-mpi-2/subarray_example.png}
+        \caption{Subarray Example}
+        \label{fig:subarray_example}
+    \end{subfigure}
+    \hfill
+    \begin{subfigure}[b]{0.4\linewidth}
+        \centering
+        \includegraphics[width=\linewidth]{images/07-mpi-2/sub_examp.png}
+        \caption{Process 1's view}
+        \label{fig:process1view}
+    \end{subfigure}
+    \caption{Illustration of subarray and process view.}
+    \label{fig:combined_subarray}
+\end{figure}
+
+To understand this, consider the following figure~\ref{fig:subarray_example}. Suppose we have a two-dimensional array (in this example) that needs to be distributed among four processes using a one-dimensional block distribution across the columns. The first block is assigned to the first process, the second to the second process, and so on. From the perspective of process 1, its region of interest is shown shaded in figure~\ref{fig:subarray_example}, while the rest are holes. 
+Let the array be of size $100 \times 100$. We pass the global size array as shown in figure~\ref{fig:process1view} to \texttt{array\_of\_sizes}. The \texttt{array\_of\_subsizes} array refers to the size of the subarray in each dimension, corresponding to the region of interest for the process. Here, \texttt{subsizes[0] = 100;} and \texttt{subsizes[1] = 25;}. The \texttt{array\_of\_starts} refers to the starting element, i.e., element 0 in the 0th dimension and element 25 in the 1st dimension. The \texttt{MPI\_ORDER\_C} corresponds to row-major order. The datatype used is \texttt{MPI\_DOUBLE}, and the new datatype is stored in \texttt{\&filetype}. The call is:
+\begin{lstlisting}[style=cppstyle]
+MPI_Type_create_subarray(2, sizes, subsizes, starts,
+    MPI_ORDER_C, MPI_DOUBLE, &filetype);
+\end{lstlisting}
+
+An example usage is shown below:
+\begin{lstlisting}[style=cppstyle]
+/* Example for a 2 x 3 process grid */
+row_procs = 2;
+col_procs = 3;
+
+gsizes[0] = m; gsizes[1] = n;
+psizes[0] = row_procs; psizes[1] = col_procs;
+lsizes[0] = m / psizes[0]; lsizes[1] = n / psizes[1];
+
+dims[0] = 2; dims[1] = 3;
+periods[0] = periods[1] = 1;
+
+MPI_Cart_create(MPI_COMM_WORLD, 2, dims, periods, 0, &comm);
+MPI_Comm_rank(comm, &rank);
+MPI_Cart_coords(comm, rank, 2, coords);
+
+/* Global indices of the first element of the local array */
+start_indices[0] = coords[0] * lsizes[0];
+start_indices[1] = coords[1] * lsizes[1];
+
+MPI_Type_create_subarray(2, gsizes, lsizes, start_indices,
+    MPI_ORDER_C, MPI_FLOAT, &filetype);
+MPI_Type_commit(&filetype);
+
+MPI_File_open(MPI_COMM_WORLD, "pfs/datafile",
+    MPI_MODE_CREATE | MPI_MODE_WRONLY, MPI_INFO_NULL, &fh);
+
+MPI_File_set_view(fh, 0, MPI_FLOAT, filetype, "native",
+    MPI_INFO_NULL);
+
+local_array_size = lsizes[0] * lsizes[1];
+MPI_File_write_all(fh, local_array, local_array_size,
+    MPI_FLOAT, &status);
+\end{lstlisting}
+
+Here, $m$ and $n$ are the global sizes. Thus, $m / \text{psizes}[0]$ gives the number of elements per process in the first dimension, and $n / \text{psizes}[1]$ gives the number of elements per process in the second dimension. The \texttt{dims} array specifies the number of processes in each dimension, and \texttt{periods} sets the periodicity for the Cartesian topology.
+
+The equations for start indices are justified as they are the product of the process coordinates and the number of elements per process. We then create a subarray template using these values, commit it as \texttt{filetype}, open the file, set the view, and perform a collective write using \texttt{MPI\_File\_write\_all}.
+
+A key point to note is that, unlike the vector type which supports block-cyclic distribution, the subarray type supports only block distribution. For multi-dimensional block-cyclic distributions, MPI provides the darray type.
+
+
+\subsection{darray Type}
+\label{subsec:darray_type}
+
+The \texttt{darray} datatype supports \textbf{multi-dimensional block and block-cyclic distributions} of data. It is especially useful for parallel I/O where a process grid is used.
+
+\begin{lstlisting}[style=cppstyle]
+int MPI_Type_create_darray(int size,
+    int rank,
+    int ndims,
+    int *array_of_gsizes,
+    int *array_of_distribs,
+    int *array_of_dargs,
+    int *array_of_psizes,
+    int order,
+    MPI_Datatype oldtype,
+    MPI_Datatype *newtype);
+\end{lstlisting}
+
+Input Parameters:
+\begin{itemize}
+    \item \texttt{size}: Total number of processes in the group (positive integer).
+    \item \texttt{rank}: Rank of the calling process (non-negative integer). Used to determine its portion of the data.
+    \item \texttt{ndims}: Number of array dimensions (also the number of dimensions in the process grid).
+    \item \texttt{array\_of\_gsizes}: Global size of the array in each dimension (array of positive integers).
+    \item \texttt{array\_of\_distribs}: Distribution type for each dimension (e.g., \texttt{MPI\_DISTRIBUTE\_BLOCK}, \texttt{MPI\_DISTRIBUTE\_CYCLIC}, or \texttt{MPI\_DISTRIBUTE\_NONE}).
+    \item \texttt{array\_of\_dargs}: Distribution arguments for each dimension (e.g., block size for block-cyclic distributions). Use \texttt{MPI\_DISTRIBUTE\_DFLT\_DARG} for default.
+    \item \texttt{array\_of\_psizes}: Number of processes in each dimension of the process grid.
+    \item \texttt{order}: Memory storage order (\texttt{MPI\_ORDER\_C} for row-major or \texttt{MPI\_ORDER\_FORTRAN} for column-major).
+    \item \texttt{oldtype}: Base datatype (handle).
+\end{itemize}
+Output Parameters:
+\begin{itemize}
+    \item \texttt{newtype}: The new datatype handle that describes the distributed array.
+\end{itemize}
+
+Unlike the subarray type, where you manually specify start indices and local sizes, the darray type lets you describe the data layout using \textbf{predefined distribution patterns}. MPI handles the offsets and local block mapping internally.
+
+Common distribution types include:
+\begin{itemize}
+    \item \texttt{MPI\_DISTRIBUTE\_BLOCK}: Block distribution.
+    \item \texttt{MPI\_DISTRIBUTE\_CYCLIC}: Block-cyclic distribution (block size specified in \texttt{array\_of\_dargs}).
+    \item \texttt{MPI\_DISTRIBUTE\_NONE}: No distribution along that dimension.
+\end{itemize}
+Example Usage\\
+Below is an example for a $2 \times 3$ process grid using block distribution:
+
+\begin{lstlisting}[style=cppstyle]
+int main(int argc, char *argv[])
+{
+    int gsizes[2], distribs[2], dargs[2], psizes[2];
+    int rank, m, n;
+    float *local_array;
+
+    /* This code uses a 2 x 3 process grid */
+    row_procs = 2;
+    col_procs = 3;
+    num_local_rows = ...;
+    num_local_cols = ...;
+    local_array = (float *)malloc(...);
+
+    /* Global sizes */
+    gsizes[0] = m;
+    gsizes[1] = n;
+
+    /* Distribution: block in both dimensions */
+    distribs[0] = MPI_DISTRIBUTE_BLOCK;
+    distribs[1] = MPI_DISTRIBUTE_BLOCK;
+
+    /* Default distribution arguments (no extra block size needed for block) */
+    dargs[0] = MPI_DISTRIBUTE_DFLT_DARG;
+    dargs[1] = MPI_DISTRIBUTE_DFLT_DARG;
+
+    /* Process grid sizes */
+    psizes[0] = row_procs;
+    psizes[1] = col_procs;
+
+    /* Create darray datatype */
+    MPI_Type_create_darray(6, rank, 2, gsizes,
+        distribs, dargs, psizes,
+        MPI_ORDER_C, MPI_FLOAT, &filetype);
+    MPI_Type_commit(&filetype);
+
+    MPI_File_open(MPI_COMM_WORLD, "/pfs/datafile",
+        MPI_MODE_CREATE | MPI_MODE_WRONLY, MPI_INFO_NULL, &fh);
+
+    MPI_File_set_view(fh, 0, MPI_FLOAT, filetype, "native",
+        MPI_INFO_NULL);
+
+    local_array_size = num_local_rows * num_local_cols;
+    MPI_File_write_all(fh, local_array, local_array_size,
+        MPI_FLOAT, &status);
+
+    return 0;
+}
+\end{lstlisting}
+Notes
+\begin{itemize}
+    \item Unlike the subarray type, \textbf{you do not need to create a Cartesian communicator or compute coordinates} manually. MPI automatically computes the local offsets based on rank.
+    \item The \texttt{array\_of\_distribs} parameter defines how each dimension is distributed.
+    \item If block-cyclic distribution is used, you must specify the block size via \texttt{array\_of\_dargs}.
+    \item Darray types simplify parallel I/O by hiding the complexity of data mapping, but internally MPI still performs all necessary calculations.
+\end{itemize}
+
+Being aware of these internal mechanisms helps you decide when to use darray-based I/O for better performance.
+
+
+\section{MPI Optimization}
+\label{sec:mpi_optimization}
+
+MPI provides \textbf{user-defined derived datatypes} to create templates for efficient parallel I/O operations. However, the potential of parallel file systems is often not fully utilized due to the \textbf{I/O access patterns} of user applications.
+
+\begin{itemize}
+    \item \textbf{Parallel file systems:} Optimized for accessing large, contiguous blocks of data.
+    \item \textbf{User applications:} Often perform many small, non-contiguous read/write requests.
+\end{itemize}
+
+This mismatch arises because most parallel file systems are designed for contiguous disk access, while in-memory data is frequently non-contiguous and must be distributed accordingly. This can lead to inefficient I/O.
+
+A major improvement can be achieved using \textbf{derived datatypes}, which allow a single I/O call to describe complex, non-contiguous memory layouts. By using these datatypes as templates (even with holes), MPI can perform more efficient bulk transfers.
+
+Some common derived datatype constructors in MPI are:
+\begin{enumerate}
+    \item \textbf{Contiguous}
+    \item \textbf{Vector / Hvector}
+    \item \textbf{Indexed / Hindexed / Indexed Block:} Allows varying block sizes based on index.
+    \item \textbf{Struct:} Allows different datatypes within each block.
+    \item \textbf{Subarray}
+    \item \textbf{Darray}
+\end{enumerate}
+
+\subsection*{Understanding File Access Patterns}
+
+Consider a large 2-D array distributed across a $4 \times 4$ process grid, with ranks from $P_0$ to $P_{15}$. Each square in the grid represents a subarray held by one process. The access pattern in the file may look like:
+\[
+P_0, P_1, P_2, P_3, P_0, P_1, P_2, P_3, \ldots,\;
+P_4, P_5, P_6, P_7, P_4, \ldots,\;
+P_{12}, P_{13}, P_{14}, P_{15}, P_{12}, \ldots
+\]
+
+This pattern repeats for both reading and writing operations. MPI provides several levels of I/O access to handle such patterns.
+
+\subsection*{Levels of MPI I/O Access}
+
+\begin{itemize}
+    \item \textbf{Level 0: Many independent, contiguous requests} \\
+    Each process uses its own file pointer and performs independent read operations. For example:
+    \begin{lstlisting}[style=cppstyle]
+MPI_File_open(..., "filename", ..., &fh);
+for (i = 0; i < n_local_rows; i++) {
+    MPI_File_seek(fh, ...);
+    MPI_File_read(fh, row[i], ...);
+}
+MPI_File_close(&fh);
+    \end{lstlisting}
+    Here, each process repeatedly moves its file pointer and reads data row by row. This results in many small, independent contiguous requests.
+
+    \item \textbf{Level 1: Many collective, contiguous requests} \\
+    Similar to Level 0, but uses a \texttt{collective} read:
+    \begin{lstlisting}[style=cppstyle]
+MPI_File_open(..., "filename", ..., &fh);
+for (i = 0; i < n_local_rows; i++) {
+    MPI_File_seek(fh, ...);
+    MPI_File_read_all(fh, row[i], ...);
+}
+MPI_File_close(&fh);
+    \end{lstlisting}
+
+    \item \textbf{Level 2: Single independent, non-contiguous request} \\
+    Only one I/O call is issued per process, and the read request describes non-contiguous memory regions using a derived datatype:
+    \begin{lstlisting}[style=cppstyle]
+MPI_Type_create_subarray(..., &subarray, ...);
+MPI_Type_commit(&subarray);
+
+MPI_File_open(..., "filename", ..., &fh);
+MPI_File_set_view(fh, ..., subarray, ...);
+
+MPI_File_read(fh, local_array, ...);
+MPI_File_close(&fh);
+    \end{lstlisting}
+
+    \item \textbf{Level 3: Single collective, non-contiguous request} \\
+    Similar to Level 2, but uses a collective read call:
+    \begin{lstlisting}[style=cppstyle]
+MPI_Type_create_subarray(..., &subarray, ...);
+MPI_Type_commit(&subarray);
+
+MPI_File_open(..., "filename", ..., &fh);
+MPI_File_set_view(fh, ..., subarray, ...);
+
+MPI_File_read_all(fh, local_array, ...);
+MPI_File_close(&fh);
+    \end{lstlisting}
+\end{itemize}
+\begin{figure}[ht]
+    \centering
+    \includegraphics[width=0.75\linewidth]{images/07-mpi-2/io_levels.png}
+    \caption{MPI I/O Levels}
+    \label{fig:mpi_io_levels}
+\end{figure}
+These levels are often visualized as shown in Figure~\ref{fig:mpi_io_levels}, where the \textbf{y-axis represents the file space} and the \textbf{x-axis represents the process ranks}.
+
+The choice of \textbf{I/O level} directly impacts performance. Two important optimizations used in MPI to reduce disk access latency are \textbf{Data Sieving} and \textbf{Collective I/O}. Disk access costs generally dominate over the actual data transfer volume, making these optimizations crucial.
+
+\subsection{Data sieving}
+In a naive approach, each file portion is read or written separately by repeatedly shifting the file pointer, leading to high disk access overhead. Data sieving aims to minimize this by:
+\begin{itemize}
+    \item Making a few large contiguous requests to the file system, even if the user's request consists of many small, non-contiguous segments.
+    \item Extracting only the required data from the retrieved chunk in memory.
+    \item Using an \textbf{implementation buffer} at the MPI library level to temporarily store the retrieved data, from which the necessary portions are picked.
+\end{itemize}
+
+For \textbf{reads}, this approach works directly: a large chunk is read once, and only the required data is extracted.  
+For \textbf{writes}, the process is more involved:
+\begin{itemize}
+    \item Data from the user buffer is first copied into the implementation buffer.
+    \item The buffer is written to the disk in bulk, minimizing disk accesses.
+    \item Holes in the buffer may initially contain garbage values, which could overwrite valid data. To avoid this, the process first reads the corresponding data from the disk, modifies only the required regions, and then writes it back.
+    \item This requires \textbf{locking} to prevent other processes from reading or writing simultaneously, leading to a \textbf{lock-read-modify-write-unlock} cycle.
+\end{itemize}
+
+Locking is expensive as it delays other processes, and hence, write implementation buffers are typically smaller than read buffers to minimize lock duration. Data sieving is performed behind the scenes by the MPI library, particularly when using derived datatypes.  
+\textbf{Levels 2 and 3 I/O (single non-contiguous requests)} enable data sieving effectively, while Levels 0 and 1 (many independent or collective contiguous requests) result in higher latency.
+
+\subsection{Collective I/O}
+When processes collectively issue I/O calls, each process reads a portion of the file (disjoint regions) into its MPI implementation buffer. This buffer may also contain data required by other processes. The process then:
+\begin{itemize}
+    \item Sends the relevant data to other processes.
+    \item Receives its required data from other processes.
+\end{itemize}
+
+This works only for \textbf{collective calls} as they enable coordination and data exchange. The optimization reduces disk access latency by sharing data between processes rather than each process independently reading all its non-contiguous regions.
+
+Although there is some \textbf{communication overhead}, it is usually much smaller than the disk access latency. During collective I/O, the MPI implementation:
+\begin{itemize}
+    \item Analyzes and merges the requests of all processes.
+    \item Issues a single large (and often contiguous) disk access.
+    \item Redistributes the data among processes.
+\end{itemize}
+
+This process has two phases:
+\begin{enumerate}
+    \item \textbf{I/O Phase:} Processes perform the merged I/O operation. If the merged request is still non-contiguous, data sieving is applied.
+    \item \textbf{Communication Phase:} Processes exchange data to obtain the desired final distribution.
+\end{enumerate}
+
+The additional communication cost is typically offset by the performance gain from reduced disk latency. Furthermore, both \textbf{data sieving and collective I/O} improve caching and prefetching in the underlying file system.  
+Even if some parts of the data are unused by any process, data sieving may still yield performance benefits by minimizing disk operations.
+
+\section{One-sided Communications}
+One-sided communication was introduced in MPI-2 (released in 1997). 
+
+The main motivation behind this feature was to overcome the limitations of MPI-1, where communication always required two sides to be involved. In MPI-1, one process had to use \texttt{MPI\_Send} and another had to use \texttt{MPI\_Recv}. This was called \emph{two-sided communication}. 
+
+Many shared-memory programmers wanted something similar to how shared memory works in multithreaded programming: one thread writes to a shared memory region, and another thread can later fetch that data when needed. In this model, the thread writing the data does not need to know exactly when the other thread will read it.
+
+Two-sided communication assumes both processes actively participate at the same time. However, this is not always convenient. In many dynamic applications, such as those with \emph{adaptive mesh refinement}, the neighborhood of each process can change at runtime. The processes a given process must communicate with can change dynamically. This makes it hard to coordinate explicit \texttt{send} and \texttt{receive} calls.
+
+One-sided communication solves this by allowing:
+\begin{itemize}
+    \item A process to write data directly into another process's memory window.
+    \item A process to read (get) data from another process's window without that process actively sending it.
+    \item The ability to update remote memory without requiring the other process to explicitly participate at that moment.
+\end{itemize}
+
+In summary:
+\begin{itemize}
+    \item It provides \textbf{Remote Memory Access (RMA)}.
+    \item All communication parameters are handled by one side (either the sender or receiver).
+    \item It is useful for applications with dynamic data access patterns.
+    \item It can take advantage of hardware features that support direct memory access.
+    \item It includes communication functions (\texttt{put}, \texttt{get}, \texttt{update}) and synchronization functions.
+\end{itemize}
+
+\subsection*{One-sided Communication in Asynchronous Computing}
+In recent times, asynchronous computing has become very popular, especially for large-scale (exascale) computations. 
+
+The main idea is to avoid frequent global synchronization between all processes. Synchronizing all processes at every step can create a significant communication overhead, because the entire computation has to wait for the slowest process (also called the ``straggler''). 
+
+Instead, asynchronous computing allows processes to:
+\begin{itemize}
+    \item Continue their local computations without waiting for others to finish.
+    \item Exchange data only when necessary, often using one-sided communication.
+    \item Occasionally synchronize after a few iterations to ensure consistency.
+\end{itemize}
+
+This approach reduces idle time and improves scalability for very large systems. One-sided communication fits well with this model because it allows a process to:
+\begin{itemize}
+    \item Push (put) its results into another process's window when ready.
+    \item Pull (get) updated values when needed.
+\end{itemize}
+
+By avoiding the strict pairwise synchronization of two-sided communication, asynchronous computing combined with one-sided RMA leads to better overlap of computation and communication.
+
+
+In one-sided communication, there are primarily three functions: \texttt{MPI\_PUT}, \texttt{MPI\_GET}, and \texttt{MPI\_ACCUMULATE}, along with synchronization mechanisms that define when such communication can occur during program execution. 
+
+One-sided communication allows a process to expose a specific portion of its memory (called a \emph{window}) to other processes. Other processes can then directly read from, write to, or update this memory without the active participation of the target process. Synchronization here does not mean the processes synchronize their execution; rather, it defines when the memory can be accessed remotely.
+
+MPI provides mechanisms to:
+\begin{enumerate}
+    \item Define which parts of memory are accessible for remote memory access (RMA),
+    \item Specify when this access is allowed.
+\end{enumerate}
+
+This is achieved by creating a memory window using the following collective function:
+\begin{lstlisting}[style=cppstyle]
+MPI_WIN_CREATE(base, size, disp_unit, info, comm, win)
+\end{lstlisting}
+
+Here:
+\begin{itemize}
+    \item \texttt{base}: Starting address of the memory region.
+    \item \texttt{size}: Size of the memory to expose.
+    \item \texttt{disp\_unit}: Displacement unit for addressing.
+    \item \texttt{info}: Additional information (hints).
+    \item \texttt{comm}: Communicator over which the window is created.
+    \item \texttt{win}: Returned window object.
+\end{itemize}
+
+The memory region exposed does not need to be continuous; it may contain strides to selectively open specific parts of memory.
+
+Once the window is created, a process can perform the following non-blocking one-sided operations:
+
+\begin{itemize}
+    \item \texttt{MPI\_PUT}: Writes data from the origin process to a target process's window.
+    \begin{lstlisting}[style=cppstyle]
+MPI_PUT(origin_addr, origin_count, origin_datatype,
+        target_rank, target_disp, target_count,
+        target_datatype, win)
+    \end{lstlisting}
+    Here, the origin process provides the source address, count, and datatype, specifies the target rank, displacement, and datatype, and passes the window object.
+
+    \item \texttt{MPI\_GET}: Reads data from a target process's window.
+    \begin{lstlisting}[style=cppstyle]
+MPI_GET(origin_addr, origin_count, origin_datatype,
+        target_rank, target_disp, target_count,
+        target_datatype, win)
+    \end{lstlisting}
+
+    \item \texttt{MPI\_ACCUMULATE}: Similar to \texttt{MPI\_PUT}, but allows the specification of an operation (e.g., sum, max) to be applied while updating the target window.
+    \begin{lstlisting}[style=cppstyle]
+MPI_ACCUMULATE(origin_addr, origin_count, origin_datatype,
+               target_rank, target_disp, target_count,
+               target_datatype, op, win)
+    \end{lstlisting}
+\end{itemize}
+
+\subsection{\texttt{MPI\_GET}}
+ Consider the following example illustrating the use of the \texttt{MPI\_GET} operation:
+\begin{lstlisting}[style=cppstyle]
+SUBROUTINE MAPVAL(A, B, map, m, comm, p)
+USE MPI
+INTEGER m, map(m), comm, p
+REAL A(m), B(m)
+INTEGER sizeofreal, win, ierr
+
+CALL MPI_TYPE_EXTENT(MPI_REAL, sizeofreal, ierr)
+CALL MPI_WIN_CREATE(B, m*sizeofreal, sizeofreal, MPI_INFO_NULL, &
+                    comm, win, ierr)
+
+CALL MPI_WIN_FENCE(0, win, ierr)
+DO i=1,m
+    j = map(i)/p
+    k = MOD(map(i),p)
+    CALL MPI_GET(A(i), 1, MPI_REAL, j, k, 1, MPI_REAL, win, ierr)
+END DO
+CALL MPI_WIN_FENCE(0, win, ierr)
+CALL MPI_WIN_FREE(win, ierr)
+RETURN
+END
+\end{lstlisting}
+
+In this example:
+\begin{itemize}
+    \item The array \texttt{B} is distributed across all processes, and each process exposes its local portion of \texttt{B} as a memory window.
+    \item The array \texttt{A} is a local array that each process wants to fill by retrieving data from the distributed \texttt{B}.
+    \item The array \texttt{map} contains global indices into the distributed \texttt{B} array. This \texttt{map} array is generated dynamically during computation and specifies, for each local index, the location in the global \texttt{B} array from which data should be fetched.
+\end{itemize}
+
+Since the \texttt{map} array is generated dynamically, the communication pattern is not known a priori. Each entry in \texttt{map} may refer to any process, or possibly a subset of processes. This makes implementing the data transfer using point-to-point communication (\texttt{MPI\_SEND} and \texttt{MPI\_RECV}) inefficient and complex, as the sender and receiver are not predetermined.
+
+The one-sided communication model is particularly useful in such cases:
+\begin{itemize}
+    \item \texttt{MPI\_TYPE\_EXTENT} retrieves the size of the data type (\texttt{MPI\_REAL}) in bytes.
+    \item \texttt{MPI\_WIN\_CREATE} creates a window for remote memory access to each process's local \texttt{B} array. It requires the local base address (\texttt{B}), the size in bytes, the unit size (\texttt{sizeofreal}), and the communicator.
+    \item \texttt{MPI\_WIN\_FENCE} defines a synchronization region for remote memory access (RMA) operations. All \texttt{MPI\_GET} calls must be issued within such a region.
+    \item For each index \texttt{i}, \texttt{map(i)} specifies the global index in \texttt{B}. The target process is computed as \texttt{j = map(i)/p}, and the local index within that process is \texttt{k = MOD(map(i), p)}.
+\end{itemize}
+
+Thus, this approach allows each process to populate its local \texttt{A} array by dynamically retrieving data from the distributed \texttt{B} array using one-sided communication, without requiring explicit coordination between sender and receiver processes.
+
+The following example demonstrates the use of the \texttt{MPI\_GET} operation for one-sided communication in MPI. This approach allows a process to directly access memory from another process without requiring the target process to participate explicitly in the communication.
+
+\paragraph{Context.}
+In this example, we assume that an array \texttt{B} is distributed across multiple processes. Each process owns a local portion of the global array \texttt{B} and creates a window exposing its local segment for remote memory access. Another array, \texttt{A}, is used by each process to store the data it retrieves from the global array \texttt{B}. The mapping between global indices and the data to be fetched is provided by the array \texttt{map}, which is generated dynamically during computation.
+
+\paragraph{Step-by-step Explanation.}
+
+\begin{enumerate}
+    \item \textbf{Variable Declarations.}
+    \begin{itemize}
+        \item \texttt{m}: The number of elements handled by each process.
+        \item \texttt{map(m)}: An integer array that stores the global indices of the elements each process needs to fetch from the distributed array \texttt{B}.
+        \item \texttt{A(m)}: A real array that will hold the retrieved data.
+        \item \texttt{B(m)}: A real array representing the local portion of the global array.
+        \item \texttt{sizeofreal}: Stores the size of a real number in bytes.
+        \item \texttt{win}: The MPI window object used for one-sided communication.
+    \end{itemize}
+
+    \item \textbf{Determining Data Size.}
+    The function \texttt{MPI\_TYPE\_EXTENT} is used to determine the extent (in bytes) of the MPI data type \texttt{MPI\_REAL}, storing the result in \texttt{sizeofreal}. This is essential for creating the window.
+
+    \item \textbf{Creating the Window.}
+    Each process calls
+    \[
+    \texttt{MPI\_WIN\_CREATE(B, m * sizeofreal, sizeofreal, MPI\_INFO\_NULL, comm, win, ierr)}
+    \]
+    to expose its local array \texttt{B} for remote memory access. The arguments specify:
+    \begin{itemize}
+        \item The local buffer \texttt{B}.
+        \item The size of the local buffer in bytes.
+        \item The displacement unit, here equal to the size of a real number.
+        \item The communicator \texttt{comm}.
+        \item The window object \texttt{win}.
+    \end{itemize}
+
+    \item \textbf{Establishing Synchronization.}
+    \texttt{MPI\_WIN\_FENCE(0, win, ierr)} is used to synchronize all processes before starting the remote memory access operations. This marks the start of an access epoch.
+
+    \item \textbf{Performing Remote Memory Access.}
+    Each process iterates over its \texttt{map} array using a loop:
+    \[
+    \texttt{DO i = 1, m}
+    \]
+    For each global index \texttt{map(i)}, the following are computed:
+    \begin{itemize}
+        \item \texttt{j = map(i) / p}: Determines the rank of the target process (integer division).
+        \item \texttt{k = MOD(map(i), p)}: Determines the local index within the target process.
+    \end{itemize}
+    The \texttt{MPI\_GET} call then retrieves the data:
+    \[
+    \texttt{MPI\_GET(A(i), 1, MPI\_REAL, j, k, 1, MPI\_REAL, win, ierr)}
+    \]
+    This fetches one element of type \texttt{MPI\_REAL} from process \texttt{j}, at offset \texttt{k}, and stores it into \texttt{A(i)}.
+
+    \item \textbf{Closing the Epoch.}
+    After completing the remote accesses, another fence call
+    \[
+    \texttt{MPI\_WIN\_FENCE(0, win, ierr)}
+    \]
+    is issued to ensure all data transfers are complete.
+
+    \item \textbf{Freeing Resources.}
+    Finally, the window is freed using:
+    \[
+    \texttt{MPI\_WIN\_FREE(win, ierr)}
+    \]
+\end{enumerate}
+
+\paragraph{Key Points.}
+\begin{itemize}
+    \item The \texttt{map} array provides the global indices dynamically, meaning the communication pattern is not known a priori.
+    \item This dynamic pattern makes one-sided communication more suitable compared to traditional point-to-point communications, where both sender and receiver must coordinate explicitly.
+    \item The use of fences ensures proper synchronization between processes during the data transfer phase.
+\end{itemize}
+
+\subsection{\texttt{MPI\_ACCUMULATE}}
+Now, let us consider another example demonstrating the use of \texttt{MPI\_Accumulate}. 
+In this example, we perform \textbf{remote memory updates} using a mapping array. 
+Instead of retrieving values (as in the previous example), we now perform \textbf{addition operations on the target memory}.
+
+This method is particularly useful when multiple elements of the mapping array refer to the 
+\textbf{same memory location in the target process}. In such cases, all the corresponding 
+contributions from the source array are \textbf{summed up at the target location}.
+
+The overall structure of this example remains similar to the previous one; we again open a 
+window to allow writing into array \texttt{B}. However, the key difference is that here we 
+use \texttt{MPI\_Accumulate} with the reduction operation \texttt{MPI\_SUM} instead of 
+using \texttt{MPI\_Get}.
+
+\begin{lstlisting}[style=cppstyle]
+SUBROUTINE SUM(A, B, map, m, comm, p)
+    MPI_TYPE_EXTENT(MPI_REAL, sizeofreal, ierr)
+    MPI_WIN_CREATE(B, m*sizeofreal, sizeofreal, MPI_INFO_NULL, &comm, win, ierr)
+
+    MPI_WIN_FENCE(0, win, ierr)
+    DO i=1,m
+        j = map(i)/p
+        k = MOD(map(i),p)
+        CALL MPI_ACCUMULATE(A(i), 1, MPI_REAL, j, k, 1, MPI_REAL, &MPI_SUM, win, ierr)
+    END DO
+    MPI_WIN_FENCE(0, win, ierr)
+    MPI_WIN_FREE(win, ierr)
+RETURN
+END
+\end{lstlisting}
+
+
+The following routine uses \textbf{one-sided communication} to \emph{add} local values from \texttt{A} into a \textbf{distributed} array \texttt{B} that is exposed as an RMA window. The indices of where to add are given by the \texttt{map} array (global indices into the global \texttt{B}).
+
+\paragraph{What the code does (high level).}
+Each process:
+\begin{enumerate}
+    \item Exposes its local \texttt{B} as an RMA window.
+    \item Enters an \textbf{active target epoch} (\texttt{MPI\_WIN\_FENCE}).
+    \item For each local entry \texttt{i}, computes the target process \texttt{j} and the local offset \texttt{k} in that process from the global index \texttt{map(i)}.
+    \item Issues \texttt{MPI\_ACCUMULATE} with operation \texttt{MPI\_SUM} to \textbf{add} \texttt{A(i)} into the remote window location \texttt{B(j)[k]}.
+    \item Closes the epoch with another \texttt{MPI\_WIN\_FENCE}, ensuring all updates are complete and visible.
+    \item Frees the window.
+\end{enumerate}
+
+\paragraph{Key lines explained.}
+
+\begin{itemize}
+    \item \textbf{Datatype extent for addressing.}
+\begin{lstlisting}[style=cppstyle]
+MPI_TYPE_EXTENT(MPI_REAL, sizeofreal, ierr)
+\end{lstlisting}
+Obtains the \emph{extent} (in bytes) of \texttt{MPI\_REAL}. This is used as the displacement unit in the window so that remote displacements can be expressed in \emph{elements} (not raw bytes).
+
+    \item \textbf{Create the window over local \texttt{B}.}
+\begin{lstlisting}[style=cppstyle]
+MPI_WIN_CREATE(B, m*sizeofreal, sizeofreal, MPI_INFO_NULL, comm, win, ierr)
+\end{lstlisting}
+Each process exposes its local buffer \texttt{B}:
+\begin{itemize}
+    \item \texttt{base = B}
+    \item \texttt{size = m * sizeofreal} (bytes exposed)
+    \item \texttt{disp\_unit = sizeofreal} (so displacements are in units of one \texttt{REAL})
+    \item \texttt{comm} is the communicator across all participants
+    \item On return, \texttt{win} is the window handle
+\end{itemize}
+
+    \item \textbf{Start and end of the access epoch.}
+\begin{lstlisting}[style=cppstyle]
+MPI_WIN_FENCE(0, win, ierr)
+...
+MPI_WIN_FENCE(0, win, ierr)
+\end{lstlisting}
+The two fences delimit an \textbf{RMA access epoch}. All \texttt{MPI\_ACCUMULATE} calls must occur between these fences. The trailing fence ensures completion and visibility of all remote updates.
+
+    \item \textbf{Mapping global index to (target rank, target offset).}
+\begin{lstlisting}[style=cppstyle]
+j = map(i)/p
+k = MOD(map(i), p)
+\end{lstlisting}
+Given a global index \texttt{map(i)}, this code computes the target process \texttt{j} and its local index \texttt{k}. 
+\textbf{Important:} the correct formula depends on how the global array \texttt{B} is distributed:
+\begin{itemize}
+    \item \textbf{Block distribution} with \textbf{m elements per process}:
+    \[
+    j = \lfloor \text{map(i)} / m \rfloor,\quad k = \text{map(i)} \bmod m.
+    \]
+    \item \textbf{Cyclic (block size 1)} over \textbf{p processes}:
+    \[
+    j = \text{map(i)} \bmod p,\quad k = \lfloor \text{map(i)} / p \rfloor.
+    \]
+\end{itemize}
+Adjust the formula to match your actual layout. The code snippet as written uses \texttt{/p} and \texttt{MOD(...,p)}, which corresponds to a cyclic-style mapping; if you instead expose \texttt{m} elements per process in the window (as this routine does), a \textbf{block} mapping with \texttt{/m} and \texttt{MOD(...,m)} is typically intended.
+
+    \item \textbf{Accumulate (sum) into the remote window.}
+\begin{lstlisting}[style=cppstyle]
+CALL MPI_ACCUMULATE(A(i), 1, MPI_REAL, j, k, 1, MPI_REAL, MPI_SUM, win, ierr)
+\end{lstlisting}
+Semantics (element-wise):
+\[
+\text{target}[k] \leftarrow \text{target}[k]\ \mathbf{op}\ \text{origin},
+\quad \text{with}\ \mathbf{op} = \texttt{MPI\_SUM}.
+\]
+So \texttt{A(i)} is \textbf{added} into the element \texttt{B(j)[k]} on the target process. If multiple \texttt{map} entries refer to the same \texttt{(j,k)}, their contributions are \textbf{summed} at the target during the epoch.
+
+    \item \textbf{Free the window.}
+\begin{lstlisting}[style=cppstyle]
+MPI_WIN_FREE(win, ierr)
+\end{lstlisting}
+Releases the window object and its resources.
+\end{itemize}
+
+\paragraph{Why \texttt{MPI\_ACCUMULATE} here?}
+\begin{itemize}
+    \item It naturally expresses a \textbf{many-to-one} reduction pattern where several origins add into the same target location(s).
+    \item You avoid explicit point-to-point matching and manual reduction logic at the target.
+    \item With fences (or other RMA synchronization), the implementation can \textbf{coalesce} and \textbf{optimize} network and memory updates.
+\end{itemize}
+
+\paragraph{Correctness and synchronization.}
+\begin{itemize}
+    \item The two fences guarantee that by the time the second fence returns, all additions into the target windows are complete and visible.
+    \item The operation is applied \textbf{element-wise} using the predefined reduction \texttt{MPI\_SUM} on \texttt{MPI\_REAL}.
+    \item Because \texttt{disp\_unit = sizeofreal}, the displacement \texttt{k} is in \textbf{elements}, not bytes.
+\end{itemize}
+
+\paragraph{Practical notes.}
+\begin{itemize}
+    \item If many \texttt{map(i)} entries target the same \texttt{(j,k)} from the \emph{same} origin, you can optionally combine them locally first and issue fewer \texttt{MPI\_ACCUMULATE} calls (performance tuning).
+    \item Ensure your \textbf{indexing scheme} (\texttt{j}, \texttt{k}) matches the actual distribution of the global array \texttt{B}; for block distributions with \texttt{m} local entries per process, use \texttt{/m} and \texttt{MOD(...,m)}.
+\end{itemize}
+
+\section{Synchronization}
+
+Although Remote Memory Access (RMA) operations allow direct memory access between processes, there is a need for \emph{synchronization} to ensure data consistency and avoid race conditions. Synchronization calls do not necessarily involve data transfer; rather, they define the periods during which a process allows or restricts remote access to its memory window. This mechanism enables a process to control \emph{when} and \emph{how} other processes can access its window.
+
+To understand this better, we need to clarify the following key terms:
+\begin{itemize}
+    \item \textbf{Active target communication:} Both the origin process (initiating RMA) and the target process (whose memory is accessed) explicitly participate in the synchronization.
+    \item \textbf{Passive target communication:} Only the origin process initiates synchronization; the target process does not explicitly participate.
+    \item \textbf{Access epoch:} A time interval on the \emph{origin} process during which it can issue RMA calls to a target window. It begins and ends with synchronization calls on the origin process.
+    \item \textbf{Exposure epoch:} A time interval on the \emph{target} process during which its window is exposed for remote access. It begins and ends with synchronization calls on the target process.
+\end{itemize}
+
+Synchronization ensures that a process can define safe periods for remote memory access. For instance, a target process may want to prevent access while it is updating its local data, and only allow access afterward. Similarly, an origin process must know when it is permitted to initiate RMA calls.
+
+MPI provides three primary synchronization mechanisms:
+
+\begin{itemize}
+    \item \texttt{MPI\_WIN\_FENCE}:  
+    A collective synchronization call used by both the origin and target processes. It is typically employed for \emph{active target communication}. This mechanism is simpler but does not provide fine-grained control over which specific processes can access a window—every process in the communicator participates.
+    
+    \item \texttt{MPI\_WIN\_START} / \texttt{MPI\_WIN\_COMPLETE} (origin) and \texttt{MPI\_WIN\_POST} / \texttt{MPI\_WIN\_WAIT} (target):  
+    These pairs of calls are used for more fine-grained \emph{active target communication}. The origin process defines the access epoch with \texttt{MPI\_WIN\_START} and closes it with \texttt{MPI\_WIN\_COMPLETE}. Meanwhile, the target process defines its exposure epoch with \texttt{MPI\_WIN\_POST} and ends it with \texttt{MPI\_WIN\_WAIT}. This method allows selective synchronization among specific processes rather than the entire communicator.
+    
+    \item \texttt{MPI\_WIN\_LOCK} / \texttt{MPI\_WIN\_UNLOCK}:  
+    Used for \emph{passive target communication}. Only the origin process calls these routines to start and end an access epoch. The target process does not need to explicitly participate, as its exposure epoch is implicitly defined by the lock and unlock calls.
+\end{itemize}
+
+\begin{figure}[h!]
+    \centering
+    \begin{subfigure}[b]{0.3\linewidth}
+        \centering
+        \includegraphics[width=\linewidth]{images/07-mpi-2/sync_examp1.png}
+        \caption{Active Synchronization}
+        \label{fig:sync_examp1}
+    \end{subfigure}
+    \hfill
+    \begin{subfigure}[b]{0.3\linewidth}
+        \centering
+        \includegraphics[width=\linewidth]{images/07-mpi-2/sync_examp2.png}
+        \caption{Passive Synchronization}
+        \label{fig:sync_examp2}
+    \end{subfigure}
+    \hfill
+    \begin{subfigure}[b]{0.3\linewidth}
+        \centering
+        \includegraphics[width=\linewidth]{images/07-mpi-2/sync_examp3.png}
+        \caption{Illustration - start, complete, post, wait}
+        \label{fig:sync_examp3}
+    \end{subfigure}
+    \caption{Examples of memory coalescing and alignment cases for half-warp memory access.}
+    \label{fig:sync_examples}
+\end{figure}
+
+These mechanisms help establish well-defined regions within the program where remote memory operations are valid and prevent unintended concurrent access to critical memory regions. An illustration of these is as shown in the figure~\ref{fig:sync_examples}.
+
+\section{Extended Collectives}
+Extended collective operations are collective communication routines that operate over \textbf{intercommunicators}, which connect two disjoint groups of processes. 
+
+\subsubsection{Intercommunicator Collectives}
+In intercommunicator collectives, the communication occurs \emph{between} the two groups rather than within each group. Depending on the operation, one group may act as the sender (or root) while the other acts as the receiver, or the operation may involve mutual exchange of data.
+
+These intercommunicator collectives include:
+\begin{itemize}
+    \item \texttt{MPI\_BCAST}
+    \item \texttt{MPI\_GATHER}, \texttt{MPI\_GATHERV}
+    \item \texttt{MPI\_SCATTER}, \texttt{MPI\_SCATTERV}
+    \item \texttt{MPI\_ALLGATHER}, \texttt{MPI\_ALLGATHERV}
+    \item \texttt{MPI\_ALLTOALL}, \texttt{MPI\_ALLTOALLV}, \texttt{MPI\_ALLTOALLW}
+    \item \texttt{MPI\_REDUCE}, \texttt{MPI\_ALLREDUCE}
+    \item \texttt{MPI\_REDUCE\_SCATTER}
+    \item \texttt{MPI\_BARRIER}
+\end{itemize}
+
+For example, in the case of \texttt{MPI\_ALLGATHER}, data from each process in one group is gathered and made available to all processes in the other group. This allows the two groups to share their distributed data collectively.
+
+An illustration is as shown in the figure~\ref{fig:allgatherinter}:
+\begin{figure}
+    \centering
+    \includegraphics[width=0.5\linewidth]{images/07-mpi-2/extend_collect.png}
+    \caption{Intercommunicator - \texttt{ALL\_GATHER}}
+    \label{fig:allgatherinter}
+\end{figure}
+
+For further details refer~\cite{MPI2Standard1997,snir1998mpi}.
