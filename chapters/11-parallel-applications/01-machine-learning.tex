@@ -96,7 +96,7 @@ In this approach, a single global k-d tree is constructed across all processors.
 \textbf{Searching the global k-d tree:}  
 For a query point, the search is directed to the processor that owns the subdomain containing the query. This processor computes the local $k$ nearest neighbors and determines a search radius based on these neighbors. The query is then forwarded to neighboring processors whose subdomains intersect with this radius. These processors search for additional candidate points within the radius and send their results back to the originating processor, which finally selects the closest $k$ neighbors.  
 
-\begin{figure}[ht]
+\begin{figure}[H]
     \centering
     \includegraphics[width=0.55\linewidth]{images/11-parallel-applications/pllML.png}
     \caption{An example of parallel k-NN in a 2D space divided among 5 processors. The query point is shown as $X$. A local k-NN search with $k=3$ is first performed in node $P_1$, which owns $X$. This returns 3 neighbors (green circle). Only $P_2$ and $P_4$ own points that fall within this radius. A second search on $P_2$ and $P_4$ refines the results, producing the global $k=3$ nearest neighbors (purple circle).}

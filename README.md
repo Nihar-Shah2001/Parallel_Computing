@@ -69,7 +69,7 @@ make clean    # removes the build/ folder
 
 Running `latexmk` alone also works: `.latexmkrc` sends all build output to `build/`, which git ignores.
 
-`make check` fails if a figure is missing or unused, a label is defined twice, a `\ref` or `\cite` points at nothing, or the last build reported undefined references. Every image in `images/` must be used by some chapter, so delete a figure when you stop using it.
+`make check` fails if a figure is missing or unused, a label is defined twice, a `\ref` or `\cite` points at nothing, or the last build reported undefined references, text running into the margin, or a page too tall for its content. Every image in `images/` must be used by some chapter, so delete a figure when you stop using it.
 
 ## License
 This work is licensed under the [Creative Commons Attribution-NonCommercial 4.0 International License](https://creativecommons.org/licenses/by-nc/4.0/).

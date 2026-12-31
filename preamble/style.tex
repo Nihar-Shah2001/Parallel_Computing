@@ -35,10 +35,21 @@
 % Chapter and TOC styling
 % ------------------------------------------------
 \titleformat{\chapter}[display]
-  {\normalfont\bfseries\Huge}{\chaptername\ \thechapter}{20pt}{\Huge}
+  {\normalfont\bfseries\Huge\raggedright}{\chaptername\ \thechapter}{20pt}{\Huge}
 
 \renewcommand{\cftchapfont}{\bfseries}
 \renewcommand{\cftchappagefont}{\bfseries}
 
 % Optional: chapters start without blank page
 \let\cleardoublepage\clearpage
+
+% ------------------------------------------------
+% Line breaking: keep text inside the margins
+% ------------------------------------------------
+% Let TeX stretch spaces a little more before a line overflows the margin
+\setlength{\emergencystretch}{3em}
+% Allow a line break after an underscore, so long names such as
+% \texttt{MPI\_Comm\_create\_errhandler} can wrap
+\let\origunderscore\_
+\renewcommand{\_}{\origunderscore\allowbreak}
+\pdfstringdefDisableCommands{\def\_{\textunderscore}}

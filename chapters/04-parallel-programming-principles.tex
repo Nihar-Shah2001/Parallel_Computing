@@ -364,9 +364,9 @@ To summarize, the various steps in parallel program execution are shown in Table
 \begin{table}[H]
     \centering
     \renewcommand{\arraystretch}{1.4}
-    \begin{tabular}{|c|c|p{0.55\textwidth}|}
+    \begin{tabularx}{\linewidth}{|l|>{\centering\arraybackslash}p{2.7cm}|>{\raggedright\arraybackslash}X|}
         \hline
-        \textbf{Step} & \textbf{Architecture-Dependent?} & \textbf{Description} \\
+        \textbf{Step} & \textbf{Architecture-dependent?} & \textbf{Description} \\
         \hline
         \textbf{Decomposition} & Mostly no & Identifying parallel tasks with a high potential for concurrency without excessive overhead. \\
         \hline
@@ -376,7 +376,7 @@ To summarize, the various steps in parallel program execution are shown in Table
         \hline
         \textbf{Mapping} & Yes & Assigning related processes to the same processor if necessary; leveraging network topology to reduce communication overhead by efficiently mapping processes to processors. \\
         \hline
-    \end{tabular}
+    \end{tabularx}
     \caption{Summary of Parallel Program Execution Steps}
     \label{tab:summary}
 \end{table}
@@ -817,7 +817,7 @@ Asynchronous operations can be further categorized into \textbf{blocking asynchr
 
 \begin{table}[H]
     \centering
-    \begin{tabular}{|p{0.5\textwidth}|c|c|}
+    \begin{tabularx}{\linewidth}{|X|c|c|}
         \hline
         & \textbf{Shared Address Space} & \textbf{Message Passing} \\
         \hline
@@ -826,7 +826,7 @@ Asynchronous operations can be further categorized into \textbf{blocking asynchr
         Synchronization               & Explicit & Implicit \\
         Explicit replication of border rows? & No & Yes \\
         \hline
-    \end{tabular}
+    \end{tabularx}
     \caption{Comparison between Shared Address Space and Message Passing Models}
     \label{tab:finsummary}
 \end{table}

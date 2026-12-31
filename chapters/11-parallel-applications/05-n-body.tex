@@ -116,10 +116,10 @@ To overcome this, one uses \textit{adaptive trees} which subdivide space only wh
 
 \noindent
 The cost of building the QuadTree is bounded by:
-\[
-\text{Cost} \leq N \times \text{(maximum cost of QuadTreeInsert)} 
-   = O(N \times \text{maximum depth of QuadTree}).
-\]
+\begin{align*}
+\text{Cost} &\leq N \times \text{(maximum cost of QuadTreeInsert)} \\
+   &= O(N \times \text{maximum depth of QuadTree}).
+\end{align*}
 
 \begin{itemize}
     \item For a \textbf{uniform distribution}, the depth of the QuadTree is 
@@ -160,10 +160,7 @@ Step 2 of Barnes-Hut is elaborated below.
             \State $(\text{TM}(j), \text{CM}(j)) \gets$ \Call{Compute\_Mass}{$c(j)$}.
         \EndFor
         \State $\text{TM} \gets \text{TM}(1) + \text{TM}(2) + \text{TM}(3) + \text{TM}(4)$.
-        \State $\text{CM} \gets \dfrac{\text{TM}(1)\cdot \text{CM}(1) + 
-        \text{TM}(2)\cdot \text{CM}(2) + 
-        \text{TM}(3)\cdot \text{CM}(3) + 
-        \text{TM}(4)\cdot \text{CM}(4)}{\text{TM}}$.
+        \State $\text{CM} \gets \frac{1}{\text{TM}}\sum_{j=1}^{4} \text{TM}(j)\cdot \text{CM}(j)$.
         \State Store $(\text{TM}, \text{CM})$ at $n$.
         \State \Return $(\text{TM}, \text{CM})$.
     \EndIf

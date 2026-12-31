@@ -8,9 +8,11 @@ Errors (exit code 1):
   - a \\ref to a label that does not exist
   - a \\cite key that is not in references.bib, or a key defined twice there
   - a chapter file that notes.tex (or a chapter.tex) never \\inputs
-  - after a build: undefined references or citations in build/notes.log
+  - after a build: undefined references or citations in build/notes.log,
+    text running 1pt or more into the margin, or a page that is too tall
 Warnings:
   - bibliography entries that are never cited
+  - after a build: any other LaTeX warning in build/notes.log
 """
 import re
 import sys
@@ -100,6 +102,14 @@ if log.is_file():
                     r"LaTeX Warning: There were (undefined references|multiply-defined labels)"):
         for m in re.finditer(pattern, text):
             errors.append(f"build/notes.log: {m.group(0)}")
+    # Text running into the margin (ignore overflows under 1pt, invisible in print)
+    for m in re.finditer(r"Overfull \\hbox \(([\d.]+)pt too wide\) ([^\n]*)", text):
+        if float(m.group(1)) >= 1.0:
+            errors.append(f"build/notes.log: text runs {m.group(1)}pt into the margin, {m.group(2)}")
+    for m in re.finditer(r"Overfull \\vbox \(([\d.]+)pt too high\)", text):
+        errors.append(f"build/notes.log: page content {m.group(1)}pt too tall for the page")
+    for m in re.finditer(r"^(?:LaTeX|Package \w+) Warning: [^\n]*", text, flags=re.M):
+        warnings.append(f"build/notes.log: {m.group(0)}")
 
 for w in warnings:
     print(f"warning: {w}")

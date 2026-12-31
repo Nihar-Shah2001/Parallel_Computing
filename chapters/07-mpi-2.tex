@@ -62,7 +62,7 @@ Consider the following illustrative example. A process defines its fundamental d
 
 Once defined, this template (filetype) can be repeated throughout the file to form a view. The displacement specifies the starting position in the file for this view, and the offset specifies the current position within the view (in units of etype).
 
-\begin{figure}[h]
+\begin{figure}[ht]
     \centering
     \includegraphics[width=0.5\linewidth]{images/07-mpi-2/parallel_io.png}
     \caption{Illustration of a filetype template and view. Shaded regions represent data of interest to the process.}
@@ -998,9 +998,9 @@ In this example, we assume that an array \texttt{B} is distributed across multip
 
     \item \textbf{Creating the Window.}
     Each process calls
-    \[
+    \begin{center}
     \texttt{MPI\_WIN\_CREATE(B, m * sizeofreal, sizeofreal, MPI\_INFO\_NULL, comm, win, ierr)}
-    \]
+    \end{center}
     to expose its local array \texttt{B} for remote memory access. The arguments specify:
     \begin{itemize}
         \item The local buffer \texttt{B}.
@@ -1015,32 +1015,32 @@ In this example, we assume that an array \texttt{B} is distributed across multip
 
     \item \textbf{Performing Remote Memory Access.}
     Each process iterates over its \texttt{map} array using a loop:
-    \[
+    \begin{center}
     \texttt{DO i = 1, m}
-    \]
+    \end{center}
     For each global index \texttt{map(i)}, the following are computed:
     \begin{itemize}
         \item \texttt{j = map(i) / p}: Determines the rank of the target process (integer division).
         \item \texttt{k = MOD(map(i), p)}: Determines the local index within the target process.
     \end{itemize}
     The \texttt{MPI\_GET} call then retrieves the data:
-    \[
+    \begin{center}
     \texttt{MPI\_GET(A(i), 1, MPI\_REAL, j, k, 1, MPI\_REAL, win, ierr)}
-    \]
+    \end{center}
     This fetches one element of type \texttt{MPI\_REAL} from process \texttt{j}, at offset \texttt{k}, and stores it into \texttt{A(i)}.
 
     \item \textbf{Closing the Epoch.}
     After completing the remote accesses, another fence call
-    \[
+    \begin{center}
     \texttt{MPI\_WIN\_FENCE(0, win, ierr)}
-    \]
+    \end{center}
     is issued to ensure all data transfers are complete.
 
     \item \textbf{Freeing Resources.}
     Finally, the window is freed using:
-    \[
+    \begin{center}
     \texttt{MPI\_WIN\_FREE(win, ierr)}
-    \]
+    \end{center}
 \end{enumerate}
 
 \paragraph{Key Points.}

@@ -1,6 +1,6 @@
 \chapter{Message Passing Interface (MPI)}
 
-MPI is a standardized and portable message-passing system designed to enable distributed-memory parallelism. Unlike shared memory paradigms such as OpenMP—where parallelism is achieved implicitly through directives—MPI requires explicit communication and synchronization between processes. This results in higher programming complexity, as each process must execute a specific program that communicates with others explicitly. For a gentler introduction refer to the last four YouTube lectures by Prof. Mathew Jacob on High performance Computing (HPC)~\cite{nptel-hpc-intro}.
+MPI is a standardized and portable message-passing system designed to enable distributed-memory parallelism. Unlike shared memory paradigms such as OpenMP—where parallelism is achieved implicitly through directives—MPI requires explicit communication and synchronization between processes. This results in higher programming complexity, as each process must execute a specific program that communicates with others explicitly. For a gentler introduction refer to the last four YouTube lectures by Prof. Mathew Jacob on High performance Computing (HPC)~\cite{nptel-hpc-mpi}.
 
 Despite its complexity, MPI remains the dominant model for large-scale high-performance computing (HPC). This is because, although modern compute nodes may contain many cores and support shared-memory programming within a node, large-scale scientific and engineering problems often exceed the capacity of a single node. In such cases, multiple nodes must collaborate. Since nodes cannot directly access each other’s memory, communication between them must occur via message passing. This is where MPI becomes indispensable.
 
@@ -360,7 +360,7 @@ This approach enables \textbf{asynchronous communication}, promoting better reso
 
 When a process posts multiple non-blocking operations, the following utility functions can be used to monitor and complete them:
 
-\begin{itemize}
+\begin{itemize}\raggedright
     \item \texttt{MPI\_Waitany(count, array\_of\_requests, index, status)}
     \item \texttt{MPI\_Testany(count, array\_of\_requests, index, flag, status)}
     \item \texttt{MPI\_Waitall(count, array\_of\_requests, array\_of\_statuses)}
@@ -509,7 +509,7 @@ The \textbf{ready mode} (\texttt{MPI\_Rsend}) offers a highly efficient communic
 \begin{table}[H]
     \centering
     \renewcommand{\arraystretch}{1.3}
-    \begin{tabular}{|p{0.32\textwidth}|p{0.25\textwidth}|p{0.35\textwidth}|}
+    \begin{tabularx}{\linewidth}{|>{\raggedright\arraybackslash}p{0.33\linewidth}|>{\raggedright\arraybackslash}p{0.22\linewidth}|>{\raggedright\arraybackslash}X|}
         \hline
         \textbf{Mode} & \textbf{Start Condition} & \textbf{Completion Condition} \\
         \hline
@@ -521,7 +521,7 @@ The \textbf{ready mode} (\texttt{MPI\_Rsend}) offers a highly efficient communic
         \hline
         \texttt{Ready (MPI\_Rsend)} & \textbf{Only after} \texttt{Recv} is posted & Completes after \texttt{Recv} has started \\
         \hline
-    \end{tabular}
+    \end{tabularx}
     \caption{Summary of MPI Communication Modes}
     \label{tab:comm_modes}
 \end{table}
@@ -791,11 +791,12 @@ Both achieve $O(\log_2 P)$ steps, but recursive halving requires less data trans
 \subsubsection*{Example: ReduceScatter using Recursive Doubling and Recursive Halving}
 
 Consider $P=8$ processes, numbered from $0$ to $7$. Each process initially holds $8$ data elements. For example:
-\[
+\begin{gather*}
 \text{Process } 0: (A_0,A_1,\ldots,A_7),\quad
-\text{Process } 1: (B_0,B_1,\ldots,B_7),\quad \ldots,\quad
+\text{Process } 1: (B_0,B_1,\ldots,B_7),\\
+\ldots,\quad
 \text{Process } 7: (H_0,H_1,\ldots,H_7).
-\]
+\end{gather*}
 The goal of \texttt{MPI\_Reduce\_scatter} is to both reduce the data across all processes and scatter the reduced segments so that:
 \[
 \text{Process } i:\; A_i + B_i + C_i + \cdots + H_i,\quad i=0,\ldots,7
@@ -1415,7 +1416,8 @@ For instance, if $\texttt{size} = 13$, then $n=3$ and $r=5$. The algorithm proce
 \frac{\text{old}}{2}, & \text{if } \text{old}<2^n,\\
 \text{old}-r, & \text{otherwise},
 \end{cases}
-\qquad
+\]
+\[
 \text{OLDRANK}(\text{new}) =
 \begin{cases}
 2\times \text{new}, & \text{if } \text{new}<r,\\
@@ -2265,7 +2267,7 @@ By iterating over all processes, the CSR format allows us to reconstruct the ent
 
 Similar to the inquiry functions in the Cartesian topology, MPI also provides querying functions for the graph topology:
 
-\begin{itemize}
+\begin{itemize}\raggedright
     \item \texttt{MPI\_Graphdims\_get(MPI\_Comm comm, int* nnodes, int* nedges)} \\
     Retrieves the number of nodes and edges in the graph topology associated with the communicator \texttt{comm}.
 
