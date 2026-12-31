@@ -3,7 +3,7 @@
 This repository contains my comprehensive **Parallel Computing Notes** written in LaTeX as part of my coursework for Introduction to Scalable Systems and Parallel Programming at Indian Institute of Science (IISc), Bangalore.  
 It serves as both a study reference and a practical resource for students, researchers, and professionals especially from non-CS background working in **High Performance Computing (HPC)**, **MPI**, **OpenMP**, **CUDA**, and related parallel programming paradigms.
 
-**Read the notes:** [`notes.pdf`](notes.pdf)
+**Read the notes:** [download the PDF](https://github.com/Nihar-Shah2001/Parallel_Computing/releases/latest/download/notes.pdf) from the [latest release](https://github.com/Nihar-Shah2001/Parallel_Computing/releases/latest)
 
 ---
 
