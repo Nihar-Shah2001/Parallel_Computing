@@ -40,6 +40,8 @@ It serves as both a study reference and a practical resource for students, resea
 notes.tex              Main file: document setup and the list of chapters
 notes.pdf              Compiled notes
 references.bib         Bibliography
+scripts/check.py       Consistency checks (run by `make` and by CI)
+.github/workflows/     CI: runs the checks and builds the PDF on every push and pull request
 preamble/
   packages.tex         \usepackage lines (order matters)
   style.tex            Page style, headers, hyperlinks, chapter/TOC format
@@ -50,7 +52,6 @@ chapters/
   11-parallel-applications/      One file per topic, tied together by chapter.tex
 images/
   01-computer-architecture/ ...  Figures, one folder per chapter
-  unused/                        Figures not referenced in the notes yet
 ```
 
 To add a topic to chapter 10 or 11, create a new file in that folder and `\input` it from the folder's `chapter.tex`. To add a chapter, create `chapters/NN-name.tex` and `\input` it from `notes.tex`. Put its figures in `images/NN-name/`.
@@ -61,11 +62,14 @@ You need a TeX distribution with `latexmk` (TeX Live or MacTeX).
 
 ```sh
 make          # builds build/notes.pdf and copies it to notes.pdf
+make check    # checks figures, labels, references and citations
 make watch    # rebuilds on every save
 make clean    # removes the build/ folder
 ```
 
 Running `latexmk` alone also works: `.latexmkrc` sends all build output to `build/`, which git ignores.
+
+`make check` fails if a figure is missing or unused, a label is defined twice, a `\ref` or `\cite` points at nothing, or the last build reported undefined references. Every image in `images/` must be used by some chapter, so delete a figure when you stop using it.
 
 ## License
 This work is licensed under the [Creative Commons Attribution-NonCommercial 4.0 International License](https://creativecommons.org/licenses/by-nc/4.0/).

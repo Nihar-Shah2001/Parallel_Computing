@@ -1,0 +1,31 @@
+name: Build notes
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check sources (images, labels, citations)
+        run: python3 scripts/check.py
+
+      - name: Build PDF
+        uses: xu-cheng/latex-action@v3
+        with:
+          root_file: notes.tex
+          latexmk_use_lualatex: false
+
+      - name: Check build log (undefined references and citations)
+        run: python3 scripts/check.py
+
+      - name: Upload PDF
+        uses: actions/upload-artifact@v4
+        with:
+          name: notes-pdf
+          path: build/notes.pdf
