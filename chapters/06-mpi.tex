@@ -1743,7 +1743,7 @@ Each group is associated with at least one communicator. MPI provides functions 
 
 \subsubsection{Communicator and Group Functions}
 Some important MPI functions related to communicators and groups are:
-\begin{itemize}
+\begin{itemize}\raggedright
     \item \texttt{MPI\_COMM\_DUP(comm, newcomm)}  
     Duplicates an existing communicator \texttt{comm}, returning a new communicator \texttt{newcomm}.
     
@@ -2108,7 +2108,7 @@ In the third case, with \texttt{dims} = (0,3,0) and $(nnodes, ndims) = (7,3)$, t
 \subsubsection{Inquiry and Translators}
 MPI provides several querying functions that allow us to extract information about communicators and the associated Cartesian topology. These functions are often referred to as \emph{inquiry and translator functions}, since they either inquire about existing topology information or translate between coordinates and ranks.
 
-\begin{itemize}
+\begin{itemize}\raggedright
     \item \texttt{MPI\_Cartdim\_get(comm, ndims)}  
     This function returns the number of dimensions, \texttt{ndims}, of the Cartesian topology associated with the communicator \texttt{comm}.
 

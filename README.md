@@ -72,7 +72,7 @@ Running `latexmk` alone also works: `.latexmkrc` sends all build output to `buil
 - a figure is missing, or an image in `images/` is not used by any chapter (delete a figure when you stop using it)
 - a label is defined twice, or a `\ref` or `\cite` points at nothing
 - the last build printed **any** LaTeX, package, font or pdfTeX warning, or BibTeX printed any warning
-- text runs into the margin, or a page is too tall for its content
+- text runs into the margin, a page is too tall for its content, or TeX reports an underfull (too loosely stretched) line or page
 
 GitHub Actions runs the same checks on every push and pull request, so a change that adds a warning shows up as a failed check.
 

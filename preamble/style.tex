@@ -53,3 +53,18 @@
 \let\origunderscore\_
 \renewcommand{\_}{\origunderscore\allowbreak}
 \pdfstringdefDisableCommands{\def\_{\textunderscore}}
+
+% Let pages end short instead of stretching the space between paragraphs.
+% Large figures, tables and code blocks that cannot break otherwise leave
+% badly stretched (underfull) pages.
+\raggedbottom
+
+% Table columns of type X (tabularx) are set ragged right: justifying text
+% in narrow cells leaves large gaps between words
+\renewcommand{\tabularxcolumn}[1]{>{\raggedright\arraybackslash}p{#1}}
+
+% Allow a line break after an em dash written as — (e.g. "OpenMP—where")
+\DeclareUnicodeCharacter{2014}{\textemdash\allowbreak}
+
+% Bibliography set ragged right, so long URLs do not stretch the lines
+\renewcommand{\bibfont}{\raggedright}

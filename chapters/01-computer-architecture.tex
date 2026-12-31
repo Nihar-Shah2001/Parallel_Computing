@@ -1080,8 +1080,10 @@ for (j = 0; j < 1024; j++)
         B[i][j] = A[i][j] + B[i][j];
 \end{lstlisting}
 
-This is somewhat similar to DAXPY, and the reference memory access sequence would be:  
+This is somewhat similar to DAXPY, and the reference memory access sequence would be:
+\begin{quote}\raggedright
 \texttt{load A[0,0], load B[0,0], store B[0,0], load A[1,0], load B[1,0], store B[1,0],} and so on.
+\end{quote}
 
 Before analyzing the cache hit rate, it is important to answer a more fundamental question:  
 \textbf{In what order are the elements of a multidimensional array stored in memory?}

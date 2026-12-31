@@ -11,7 +11,8 @@ Errors (exit code 1):
   - after a build: any LaTeX, class, package, font or pdfTeX warning in
     build/notes.log (this includes undefined references and citations),
     any BibTeX warning in build/notes.blg, text running 1pt or more into
-    the margin, or a page that is too tall
+    the margin, a page that is too tall, or an underfull (too loosely
+    stretched) line or page
 Warnings:
   - bibliography entries that are never cited
 """
@@ -108,6 +109,11 @@ if log.is_file():
             errors.append(f"build/notes.log: text runs {m.group(1)}pt into the margin, {m.group(2)}")
     for m in re.finditer(r"Overfull \\vbox \(([\d.]+)pt too high\)", text):
         errors.append(f"build/notes.log: page content {m.group(1)}pt too tall for the page")
+    # Lines or pages stretched too far (TeX reports badness above 1000)
+    for m in re.finditer(r"Underfull \\hbox \(badness (\d+)\) ([^\n]*)", text):
+        errors.append(f"build/notes.log: line stretched too loose (badness {m.group(1)}), {m.group(2)}")
+    for m in re.finditer(r"Underfull \\vbox \(badness (\d+)\) ([^\n]*)", text):
+        errors.append(f"build/notes.log: page stretched too loose (badness {m.group(1)}), {m.group(2)}")
 
 # BibTeX warnings (e.g. a required field missing from an entry)
 blg = ROOT / "build" / "notes.blg"
