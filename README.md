@@ -38,7 +38,6 @@ It serves as both a study reference and a practical resource for students, resea
 
 ```
 notes.tex              Main file: document setup and the list of chapters
-notes.pdf              Compiled notes
 references.bib         Bibliography
 scripts/check.py       Consistency checks (run by `make` and by CI)
 .github/workflows/     CI: runs the checks and builds the PDF on every push and pull request
@@ -58,18 +57,35 @@ To add a topic to chapter 10 or 11, create a new file in that folder and `\input
 
 ## Building
 
-You need a TeX distribution with `latexmk` (TeX Live or MacTeX).
+You need a TeX distribution with `latexmk` (TeX Live or MacTeX) and `python3`.
 
 ```sh
-make          # builds build/notes.pdf and copies it to notes.pdf
-make check    # checks figures, labels, references and citations
+make          # builds build/notes.pdf, then runs the checks
+make check    # runs the checks on the sources and the last build
 make watch    # rebuilds on every save
 make clean    # removes the build/ folder
 ```
 
-Running `latexmk` alone also works: `.latexmkrc` sends all build output to `build/`, which git ignores.
+Running `latexmk` alone also works: `.latexmkrc` sends all build output to `build/`, which git ignores. The PDF is not committed; it is published as a release (see below).
 
-`make check` fails if a figure is missing or unused, a label is defined twice, a `\ref` or `\cite` points at nothing, or the last build reported undefined references, text running into the margin, or a page too tall for its content. Every image in `images/` must be used by some chapter, so delete a figure when you stop using it.
+`make check` fails if:
+- a figure is missing, or an image in `images/` is not used by any chapter (delete a figure when you stop using it)
+- a label is defined twice, or a `\ref` or `\cite` points at nothing
+- the last build printed **any** LaTeX, package, font or pdfTeX warning, or BibTeX printed any warning
+- text runs into the margin, or a page is too tall for its content
+
+GitHub Actions runs the same checks on every push and pull request, so a change that adds a warning shows up as a failed check.
+
+## Releasing the PDF
+
+On `main`, with your changes pushed and the [GitHub CLI](https://cli.github.com/) installed and logged in:
+
+```sh
+make release              # tag = today's date, e.g. 2026-12-31
+make release TAG=v2.0     # or choose the tag
+```
+
+This builds the notes, runs the checks, and publishes `build/notes.pdf` as a GitHub release. The README's download link always points at the latest release.
 
 ## License
 This work is licensed under the [Creative Commons Attribution-NonCommercial 4.0 International License](https://creativecommons.org/licenses/by-nc/4.0/).

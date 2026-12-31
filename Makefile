@@ -1,16 +1,17 @@
-# Build the notes. Requires a TeX distribution with latexmk (TeX Live / MacTeX).
-# Requires python3 for `make check`.
-.PHONY: all pdf check watch clean distclean
+# Build the notes. Requires a TeX distribution with latexmk (TeX Live / MacTeX)
+# and python3. `make release` also needs the GitHub CLI (gh).
+.PHONY: all pdf check watch release clean
+
+TODAY := $(shell date +%Y-%m-%d)
 
 all: pdf
 
-# Build build/notes.pdf and copy it to ./notes.pdf (the committed PDF)
+# Build build/notes.pdf, then run the checks (any LaTeX warning fails)
 pdf:
 	latexmk notes.tex
-	cp build/notes.pdf notes.pdf
 	python3 scripts/check.py
 
-# Check images, labels, references and citations (and the build log, if any)
+# Check images, labels, references and citations (and the build logs, if any)
 check:
 	python3 scripts/check.py
 
@@ -18,10 +19,14 @@ check:
 watch:
 	latexmk -pvc notes.tex
 
-# Remove build artefacts, keep the committed notes.pdf
+# Build, check, and publish build/notes.pdf as a GitHub release tagged with
+# today's date. Run it on main after pushing your changes.
+release: pdf
+	gh release create $(TAG) build/notes.pdf --target main \
+		--title "Notes on Parallel Computing ($(TAG))" --generate-notes
+TAG ?= $(TODAY)
+
+# Remove build artefacts
 clean:
 	latexmk -c notes.tex
 	rm -rf build
-
-distclean: clean
-	rm -f notes.pdf
