@@ -1,0 +1,29 @@
+cff-version: 1.2.0
+message: "If you use these notes, please cite them as below."
+title: "Notes on Parallel Computing"
+authors:
+  - family-names: Shah
+    given-names: Nihar
+abstract: >-
+  LaTeX notes on parallel computing and high-performance computing (HPC),
+  written for the course Introduction to Scalable Systems and Parallel
+  Programming at IISc: architecture, OpenMP, MPI, CUDA, parallel algorithms
+  and applications.
+keywords:
+  - parallel computing
+  - high-performance computing
+  - OpenMP
+  - MPI
+  - CUDA
+license: CC-BY-NC-4.0
+repository-code: "https://github.com/Nihar-Shah2001/Parallel_Computing"
+url: "https://github.com/Nihar-Shah2001/Parallel_Computing/releases/latest"
+preferred-citation:
+  type: generic
+  title: "Notes on Parallel Computing"
+  authors:
+    - family-names: Shah
+      given-names: Nihar
+  url: "https://github.com/Nihar-Shah2001/Parallel_Computing"
+  medium: "PDF lecture notes"
+  year: 2027

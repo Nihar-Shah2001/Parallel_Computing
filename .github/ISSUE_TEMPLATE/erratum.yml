@@ -1,0 +1,31 @@
+name: Report an error
+description: A mistake in the notes, such as a wrong formula, a typo or a broken reference.
+title: "Erratum: "
+labels: ["erratum"]
+body:
+  - type: input
+    id: location
+    attributes:
+      label: Where is it?
+      description: Chapter and section, or the page number in the PDF.
+      placeholder: "Chapter 4, Section 4.2 (page 87)"
+    validations:
+      required: true
+  - type: input
+    id: release
+    attributes:
+      label: Which release?
+      description: The release tag of the PDF you were reading, if you know it.
+      placeholder: "2027-01-01.2"
+  - type: textarea
+    id: problem
+    attributes:
+      label: What is wrong?
+      description: Quote the text or describe the formula or figure.
+    validations:
+      required: true
+  - type: textarea
+    id: fix
+    attributes:
+      label: Suggested fix
+      description: What it should say, with a source if you have one.
