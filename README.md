@@ -1,10 +1,14 @@
 # Notes on Parallel Computing
 
-LaTeX notes on parallel computing and high-performance computing (HPC), written for the course *Introduction to Scalable Systems and Parallel Programming* at the Indian Institute of Science (IISc), Bangalore.
+Notes on parallel computing and high-performance computing (HPC), written for the course *Introduction to Scalable Systems and Parallel Programming* at the Indian Institute of Science (IISc), Bangalore.
 
 They cover computer and parallel architectures, the main programming models (**OpenMP**, **MPI** and **CUDA**), and parallel algorithms and applications. They are meant as a study reference for students, researchers and engineers, including readers from outside computer science.
 
-**Read the notes:** [download the PDF](https://github.com/Nihar-Shah2001/Parallel_Computing/releases/latest/download/notes.pdf) from the [latest release](https://github.com/Nihar-Shah2001/Parallel_Computing/releases/latest)
+## Read the notes
+
+[Download the latest PDF](https://github.com/Nihar-Shah2001/Parallel_Computing/releases/latest/download/notes.pdf) (from [GitHub Releases](https://github.com/Nihar-Shah2001/Parallel_Computing/releases/latest)).
+
+The notes are a working draft. Corrections and suggestions are very welcome via [issues](https://github.com/Nihar-Shah2001/Parallel_Computing/issues/new/choose).
 
 ---
 
