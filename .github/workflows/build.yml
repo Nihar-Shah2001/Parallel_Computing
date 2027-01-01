@@ -16,7 +16,7 @@ jobs:
         run: python3 scripts/check.py
 
       - name: Build PDF
-        uses: xu-cheng/latex-action@v3
+        uses: xu-cheng/latex-action@v4
         with:
           root_file: notes.tex
           latexmk_use_lualatex: false
