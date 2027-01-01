@@ -1,7 +1,8 @@
-#  Notes on Parallel Computing
+# Notes on Parallel Computing
 
-This repository contains my comprehensive **Parallel Computing Notes** written in LaTeX as part of my coursework for Introduction to Scalable Systems and Parallel Programming at Indian Institute of Science (IISc), Bangalore.  
-It serves as both a study reference and a practical resource for students, researchers, and professionals especially from non-CS background working in **High Performance Computing (HPC)**, **MPI**, **OpenMP**, **CUDA**, and related parallel programming paradigms.
+LaTeX notes on parallel computing and high-performance computing (HPC), written for the course *Introduction to Scalable Systems and Parallel Programming* at the Indian Institute of Science (IISc), Bangalore.
+
+They cover computer and parallel architectures, the main programming models (**OpenMP**, **MPI** and **CUDA**), and parallel algorithms and applications. They are meant as a study reference for students, researchers and engineers, including readers from outside computer science.
 
 **Read the notes:** [download the PDF](https://github.com/Nihar-Shah2001/Parallel_Computing/releases/latest/download/notes.pdf) from the [latest release](https://github.com/Nihar-Shah2001/Parallel_Computing/releases/latest)
 
@@ -40,7 +41,7 @@ Every source cited in the notes, listed under the chapter that first cites it.
 
 ### 1. Computer Architecture
 
-- Bryant, R. E., & O’Hallaron, D. R. (2016). *Computer Systems*.
+- Bryant, R. E., & O'Hallaron, D. R. (2016). *Computer Systems: A Programmer's Perspective* (3rd ed.). Pearson.
 - NPTEL (2020). *Introduction, Flynn's Taxonomy, and Memory-based Classification*. Lectures 1–4 from the NPTEL High Performance Computing Course. <https://www.youtube.com/watch?v=1jYOBr-orpk&list=PLm6ShqSrKDxPEU6TDUUxE02M_sMc1mn0B>
 - Rajaraman, V. (2016). IEEE standard for floating point numbers. *Resonance*, 21, 11–30.
 
@@ -50,7 +51,7 @@ Every source cited in the notes, listed under the chapter that first cites it.
 
 ### 3. Interconnection Networks
 
-- Kumar, V., Grama, A., Gupta, A., & Karypis, G. (1994). *Introduction to parallel computing*. Benjamin/Cummings Redwood City, CA.
+- Kumar, V., Grama, A., Gupta, A., & Karypis, G. (1994). *Introduction to Parallel Computing: Design and Analysis of Algorithms*. Benjamin/Cummings.
 
 ### 4. Parallel Programming Principles
 
@@ -66,8 +67,8 @@ Every source cited in the notes, listed under the chapter that first cites it.
 ### 6. MPI
 
 - NPTEL (2020). *Message Passing Interface (MPI)*. Lectures 38–41 from the NPTEL High Performance Computing Course. <https://www.youtube.com/watch?v=1jYOBr-orpk&list=PLm6ShqSrKDxPEU6TDUUxE02M_sMc1mn0B>
-- Quinn, M. J. (1994). *Parallel computing theory and practice*. McGraw-Hill, Inc.
-- Snir, M. (1998). *MPI–the Complete Reference: the MPI core*. MIT press.
+- Quinn, M. J. (1994). *Parallel Computing: Theory and Practice* (2nd ed.). McGraw-Hill.
+- Snir, M., Otto, S., Huss-Lederman, S., Walker, D., & Dongarra, J. (1998). *MPI: The Complete Reference, Volume 1: The MPI Core* (2nd ed.). MIT Press.
 - Thakur, R., & Gropp, W. D. (2003). Improving the performance of collective operations in MPICH. In *European Parallel Virtual Machine/Message Passing Interface Users’ Group Meeting*, pp. 257–267.
 - Thakur, R., Rabenseifner, R., & Gropp, W. (2005). Optimization of collective communication operations in MPICH. *The International Journal of High Performance Computing Applications*, 19(1), 49–66.
 
@@ -78,8 +79,8 @@ Every source cited in the notes, listed under the chapter that first cites it.
 
 ### 8. GPUs and CUDA
 
-- NVIDIA (2020). *NVIDIA A100 Tensor Core GPU Architecture*. Whitepaper, NVIDIA Corporation.
-- NVIDIA (2011). *CUDA C Programming Guide*. NVIDIA Corporation.
+- NVIDIA Corporation (2020). *NVIDIA A100 Tensor Core GPU Architecture*. Whitepaper.
+- NVIDIA Corporation (2011). *CUDA C Programming Guide*. NVIDIA Corporation.
 - Oster, B. (2008). *Advanced CUDA*.
 
 ### 9. PRAM Model
@@ -93,13 +94,12 @@ Every source cited in the notes, listed under the chapter that first cites it.
 - Gebremedhin, A. H., Lassous, I. G., Gustedt, J., & Telle, J. A. (2003). Graph coloring on coarse grained multicomputers. *Discrete Applied Mathematics*, 131(1), 179–198.
 - Geist, G., & Ng, E. (1989). Task scheduling for parallel sparse Cholesky factorization. *International Journal of Parallel Programming*, 18(4), 291–314.
 - George, A., & Liu, J. W. (1989). The evolution of the minimum degree ordering algorithm. *Siam review*, 31(1), 1–19.
-- Ghosh, S. et al. (2018). Distributed louvain algorithm for graph community detection. In *2018 IEEE international parallel and distributed processing symposium (IPDPS)*, pp. 885–895.
+- Ghosh, S. et al. (2018). Distributed Louvain algorithm for graph community detection. In *2018 IEEE international parallel and distributed processing symposium (IPDPS)*, pp. 885–895.
 - Gilbert, J. R., & Zmijewski, E. (1987). A parallel graph partitioning algorithm for a message-passing multiprocessor. *International Journal of Parallel Programming*, 16(6), 427–449.
-- Giles, M. et al. (2012). Efficient sparse matrix-vector multiplication on cache-based GPUs. In *2012 Innovative Parallel Computing (InPar)*, pp. 1–12.
 - Grigori, L. (2017). Introduction to communication avoiding algorithms for direct methods of factorization in linear algebra. In *Computational Mathematics, Numerical Analysis and Applications: Lecture Notes of the XVII'Jacques-Louis Lions' Spanish-French School*, pp. 153–185.
 - Grigori, L. (2016). *Communication Avoiding QR and LU*. Lecture slides, CS 294. ALPINES INRIA Rocquencourt – LJLL, UPMC. <https://who.rocq.inria.fr/Laura.Grigori/TeachingDocs/CS-294_Spr2016/Slides_CS-294_Spr2016/CS294_Spr16_CALUQR.pdf>
 - Gupta, A., & Kumar, V. (1995). Parallel algorithms for forward and back substitution in direct solution of sparse linear systems. In *Proceedings of the 1995 ACM/IEEE conference on Supercomputing*, pp. 74–es.
-- Gupta, A., Karypis, G., & Kumar, V. (2002). Highly scalable parallel algorithms for sparse matrix factorization. *IEEE Transactions on Parallel and Distributed systems*, 8(5), 502–520.
+- Gupta, A., Karypis, G., & Kumar, V. (1997). Highly scalable parallel algorithms for sparse matrix factorization. *IEEE Transactions on Parallel and Distributed Systems*, 8(5), 502–520.
 - Harish, P., & Narayanan, P. J. (2007). Accelerating large graph algorithms on the GPU using CUDA. In *International conference on high-performance computing*, pp. 197–208.
 - Heath, M. T. (1984). Sparse matrix computations. In *The 23rd IEEE Conference on Decision and Control*, pp. 662–665.
 - Heath, M. T., Ng, E., & Peyton, B. W. (1991). Parallel algorithms for sparse linear systems. *SIAM review*, 33(3), 420–460.
@@ -111,6 +111,7 @@ Every source cited in the notes, listed under the chapter that first cites it.
 - Liu, J. W. (1989). The multifrontal method and paging in sparse Cholesky factorization. *ACM Transactions on Mathematical Software (TOMS)*, 15(4), 310–325.
 - Luby, M. (1985). A simple parallel algorithm for the maximal independent set problem. In *Proceedings of the seventeenth annual ACM symposium on Theory of computing*, pp. 1–10.
 - Raghavan, P. (1998). Efficient parallel sparse triangular solution using selective inversion. *Parallel Processing Letters*, 8(01), 29–40.
+- Reguly, I., & Giles, M. (2012). Efficient sparse matrix-vector multiplication on cache-based GPUs. In *2012 Innovative Parallel Computing (InPar)*, pp. 1–12.
 - Shi, H., & Schaeffer, J. (1992). Parallel sorting by regular sampling. *Journal of parallel and distributed computing*, 14(4), 361–372.
 - Solomonik, E., & Kale, L. V. (2010). Highly scalable parallel sorting. In *2010 IEEE International Symposium on Parallel & Distributed Processing (IPDPS)*, pp. 1–12.
 - Song, F., Tomov, S., & Dongarra, J. (2012). Enabling and scaling matrix computations on heterogeneous multi-core and multi-GPU systems. In *Proceedings of the 26th ACM international conference on Supercomputing*, pp. 365–376.
@@ -120,10 +121,10 @@ Every source cited in the notes, listed under the chapter that first cites it.
 
 - Aluru, S., Futamura, N., & Mehrotra, K. (2003). Parallel biological sequence comparison using prefix computations. *Journal of Parallel and Distributed Computing*, 63(3), 264–272.
 - Braun, T. D. et al. (1999). A comparison study of static mapping heuristics for a class of meta-tasks on heterogeneous computing systems. In *Proceedings. Eighth heterogeneous computing workshop (HCW'99)*, pp. 15–29.
-- Campbell, P. M., Devine, K. D., Flaherty, J. E., Gervasio, L. G., & Teresco, J. D. (2003). *Dynamic octree load balancing using space-filling curves*. Technical Report CS-03-01, Williams College Department of Computer Science.
-- Grama, A. Y., Kumar, V., & Sameh, A. (1994). Scalable parallel formulations of the barnes-hut method for n-body simulations. In *Supercomputing'94: Proceedings of the 1994 ACM/IEEE Conference on Supercomputing*, pp. 439–448.
+- Campbell, P. M., Devine, K. D., Flaherty, J. E., Gervasio, L. G., & Teresco, J. D. (2003). *Dynamic octree load balancing using space-filling curves*. Technical report, Department of Computer Science, Williams College, CS-03-01.
+- Grama, A. Y., Kumar, V., & Sameh, A. (1994). Scalable parallel formulations of the Barnes-Hut method for N-body simulations. In *Supercomputing'94: Proceedings of the 1994 ACM/IEEE Conference on Supercomputing*, pp. 439–448.
 - Mokbel, M. F., & Aref, W. G. (2001). Irregularity in multi-dimensional space-filling curves with applications in multimedia databases. In *Proceedings of the tenth international conference on Information and knowledge management*, pp. 512–519.
-- Patwary, M. M. A. et al. (2016). Panda: Extreme scale parallel k-nearest neighbor on distributed architectures. In *2016 IEEE international parallel and distributed processing symposium (IPDPS)*, pp. 494–503.
+- Patwary, M. M. A. et al. (2016). PANDA: Extreme scale parallel k-nearest neighbor on distributed architectures. In *2016 IEEE international parallel and distributed processing symposium (IPDPS)*, pp. 494–503.
 - Plank, J. S. (1997). *An overview of checkpointing in uniprocessor and distributed systems, focusing on implementation and performance*. Technical report, Department of Computer Science, University of Tennessee, UT-CS-97-372.
 - Plimpton, S., & Hendrickson, B. (1996). A new parallel method for molecular dynamics simulation of macromolecular systems. *Journal of Computational Chemistry*, 17(3), 326–337.
 - Schloegel, K., Karypis, G., & Kumar, V. (1997). Multilevel diffusion schemes for repartitioning of adaptive meshes. *Journal of Parallel and Distributed Computing*, 47(2), 109–124.

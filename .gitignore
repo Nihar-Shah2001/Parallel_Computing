@@ -17,6 +17,7 @@ build/
 
 # OS / editor
 .DS_Store
+.vscode/
 
 # Compiled PDF: published as a GitHub release, not committed (make release)
 notes.pdf
